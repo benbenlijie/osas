@@ -1641,6 +1641,7 @@ class Manager:
         options = {}
         workspace_draft = None
         batch = None
+        work_format = False
         damaged = []
         available = {}
         with self.lock:
@@ -1915,48 +1916,56 @@ class Manager:
                 cursor = takeover89.guard(s, (text, reply) if role == "supervisor" else None)
             if work:
                 check(uid == sid and sid, "主控身份变化")
-                batch = agent8.decode(reply, tag)
-                work_log = s.get("activeTools", [])
-                if batch:
-                    recovery84.guard_batch(s, batch)
-                    damaged = recovery84.corrupted_batch(s, batch)
-                if batch and not damaged:
-                    with self.lock:
-                        if self.late(s, req):
-                            return True
-                    self.library.check_current(c)
-                    check(
-                        len(work_log) + len(batch) <= workspace8.tool_limit(c["target"]["files"]) and not self.shutdown.is_set(),
-                        "工具预算不足或已暂停",
+                try:
+                    batch = agent8.decode(reply, tag)
+                except json.JSONDecodeError as exc:
+                    if recovery84.work_format_reply(s, req, reply, exc, time.time()):
+                        work_format = True
+                    else:
+                        raise
+                if not work_format:
+                    work_log = s.get("activeTools", [])
+                    if batch:
+                        recovery84.guard_batch(s, batch)
+                        damaged = recovery84.corrupted_batch(s, batch)
+                    if batch and not damaged:
+                        with self.lock:
+                            if self.late(s, req):
+                                return True
+                        self.library.check_current(c)
+                        check(
+                            len(work_log) + len(batch) <= workspace8.tool_limit(c["target"]["files"]) and not self.shutdown.is_set(),
+                            "工具预算不足或已暂停",
+                        )
+                        # The tool round shares the original request budget, not a fresh one.
+                        rows, tool_results = asyncio.run(
+                            asyncio.wait_for(agent8.run_tools(tree_path, *work, batch), guard.cutoff - time.time())
+                        )
+                        work_log = work_log + rows
+                    if batch or "ask" not in json.loads(reply):
+                        workspace_draft = workspace8.verify_chain(
+                            cfg, self.root, s["draft"] or c["original"], work_log, final=not batch
+                        )
+                    else:
+                        check(
+                            not any(
+                                row["tool"] in (
+                                    "replace_source", "create_source", "move_source", "delete_source"
+                                )
+                                for row in work_log
+                            ),
+                            "中途请示，核对工作树",
+                        )
+            if not work_format:
+                if c.get("adopt") and role == "main":
+                    takeover89.guard(s)
+                if c.get("treeWrite"):
+                    workspace8.check_target(
+                        self.target_for(s),
+                        self.root,
+                        c["target"],
+                        workspace_draft or s.get("workingDraft") or s["draft"] or c["original"],
                     )
-                    # The tool round shares the original request budget, not a fresh one.
-                    rows, tool_results = asyncio.run(
-                        asyncio.wait_for(agent8.run_tools(tree_path, *work, batch), guard.cutoff - time.time())
-                    )
-                    work_log = work_log + rows
-                if batch or "ask" not in json.loads(reply):
-                    workspace_draft = workspace8.verify_chain(
-                        cfg, self.root, s["draft"] or c["original"], work_log, final=not batch
-                    )
-                else:
-                    check(
-                        not any(
-                            row["tool"] in (
-                                "replace_source", "create_source", "move_source", "delete_source"
-                            )
-                            for row in work_log
-                        ),
-                        "中途请示，核对工作树",
-                    )
-            if c.get("adopt") and role == "main":
-                takeover89.guard(s)
-            if c.get("treeWrite"):
-                workspace8.check_target(
-                    self.target_for(s),
-                    self.root,
-                    c["target"],
-                    workspace_draft or s.get("workingDraft") or s["draft"] or c["original"],
-                )
         except engines5.CodexStreamError as exc:
             with self.lock:
                 if self.late(s, req):
@@ -2029,6 +2038,14 @@ class Manager:
                 s["sessions"][role] = uid
                 s["receipts"].append(dict(**req, session=uid, outputSha=digest(reply), end=time.time()))
                 s["pending"] = None
+                if work_format:
+                    log(
+                        s,
+                        "recovery",
+                        "主控工具答复不是合法 JSON，整批未执行；将使用原会话、新请求编号重答一次。",
+                    )
+                    self.save(s)
+                    return True
                 if phase == "MESSAGE":
                     inbox812.acknowledge(s, req, reply)
                     log(s, "message", "原 Supervisor 已回复。项目目标、权限及审批不变。")

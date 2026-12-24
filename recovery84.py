@@ -13,6 +13,7 @@ HINTS = {
     "early-close": "findings 后多了一个右花括号。gaps 仍是 survey 的成员。",
     "fence": "去掉 Markdown 围栏，直接输出 JSON 对象。",
     "comma": "最外层对象末尾不得有尾逗号。",
+    "json": "工具答复必须是单个合法 JSON 对象，不要有尾随内容、重复字段或多余括号。",
 }
 
 
@@ -60,6 +61,31 @@ def classify_reply(s, req, reply, now):
             phase=phase, kind=kind, turn=s["calls"], offset=exc.pos, answerSha=receipt["outputSha"]
         )
         return True
+
+
+def work_format_reply(s, req, reply, exc, now):
+    """Allow one bounded re-answer when Main returns malformed JSON before any tool runs."""
+    if not (
+        enabled(s)
+        and req["phase"] == "WORK"
+        and req["role"] == "main"
+        and s["phase"] == "WORK"
+        and s.get("pending") == req
+        and req["tag"] == f"{s['id']}-{s['calls']}"
+        and not s.get("format84")
+        and not s.get("encoding84")
+        and s["calls"] < s["config"]["maxCalls"]
+        and now < s["deadline"]
+    ):
+        return False
+    s["format84"] = dict(
+        phase="WORK",
+        kind="json",
+        turn=s["calls"],
+        offset=exc.pos,
+        answerSha=digest(reply),
+    )
+    return True
 
 
 def protected_paths(s):
