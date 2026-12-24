@@ -210,7 +210,7 @@ Controller 只接受原 Main 的有效接单和执行请求。Supervisor 只做�
 <a id="worktree8"></a>
 ## 手工 Worktree 预设（兼容路径）
 
-按 [README](README.md) 使用 `prepare8.py`，不是 `prepare7.py`。准备阶段先核查预设，建立 `intent.json`，从指定仓库 HEAD 创建 `codex/osas8-<12 hex>` 和同名独占目录下的检出，核实后写入 `target.json`。工作树和源仓库共用 Git 元数据；新增分支和 worktree 登记会改变 Git 元数据，但不切换主工作区、不改主工作区文件。没有清理、覆盖或自动重试。准备中断请用 `git -C /absolute/source worktree list` 对照 intent 和现场，不要强制移除。
+按 [README](../README.md) 使用 `prepare8.py`，不是 `prepare7.py`。准备阶段先核查预设，建立 `intent.json`，从指定仓库 HEAD 创建 `codex/osas8-<12 hex>` 和同名独占目录下的检出，核实后写入 `target.json`。工作树和源仓库共用 Git 元数据；新增分支和 worktree 登记会改变 Git 元数据，但不切换主工作区、不改主工作区文件。没有清理、覆盖或自动重试。准备中断请用 `git -C /absolute/source worktree list` 对照 intent 和现场，不要强制移除。
 
 - **来源**：只支持无嵌套目录、无链接或隐藏项目配置的普通 SHA-1 Git 仓库，最多 256 份已提交的平铺 UTF-8 文本，总计 4 MiB，每文件 128 KiB，普通权限 0600/0640/0644。扩展名 `.py .js .json .md .html .css .txt .ts`。不要包括密钥、第三方私有材料或部署配置。不要让其他进程或编辑器同时修改两处检出。只在已信任、独占的环境使用，检查仓库配置、CLI、挂载与权限；一致性检查不抵御恶意本地主机。
 - **编辑**：`--edit` 授权 1–100 个已存在的 Python 模块，名称仅 ASCII 标识符加 `.py`，原文及候选各合计最多 96,000 字符。授权读覆盖整份源码；写入仅在工作树。真正的运行目录是分支检出。`WORK` 使用逐次工具调用而非完整稿；模型没有任意命令、任意路径、创建文件、删除、提交或重置权限。其他角色和阶段不能调编辑工具。每批 1–8 个工具，每次交稿最多 48 个工具；每次模型回合均占预算。每个预设只用于一次开发，不要复制预设、项目记录或复用已有分支。
