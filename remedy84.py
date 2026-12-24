@@ -34,7 +34,7 @@ def validate_fix(before, after, protected, rows):
     edited = passed = False
     for row in rows:
         _require(isinstance(row, dict) and isinstance(row.get('tool'), str))
-        if row['tool'] in ('replace_source','create_source'):
+        if row['tool'] in ('replace_source', 'create_source', 'move_source', 'delete_source'):
             edited = True
             passed = False
         elif row['tool'] == 'run_tests':

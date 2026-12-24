@@ -16,9 +16,9 @@ def validate(cfg):
     check(re.fullmatch(r"osas8-[a-f0-9]{12}", cfg["tree"]), "工作树名称无效")
     module, test = r"[A-Za-z_][A-Za-z0-9_]*\.py", r"test_[A-Za-z0-9_]+\.py"
     if cfg.get("layout") == "auto86":
-        from profile87 import MODULE, TEST, JS, JSTEST
+        from profile87 import MODULE, TEST, JS, JSTEST, DOC, is_test
 
-        module, test = f"(?:{MODULE}|{JS})", f"(?:{TEST}|{JSTEST})"
+        module, test = f"(?:{MODULE}|{JS}|{DOC})", f"(?:{TEST}|{JSTEST})"
         kinds = cfg["profiles"].split(",")
         names = cfg["suite"].split(",")
         check(
@@ -37,6 +37,59 @@ def validate(cfg):
         1 <= len(tests) <= 8 and len(set(tests)) == len(tests) and all(re.fullmatch(test, n) for n in tests),
         "测试入口异常",
     )
+    if cfg.get("layout") == "auto86":
+        for key in ("allowMove", "allowDelete", "allowDocs"):
+            if key in cfg:
+                check(type(cfg[key]) is bool, "结构授权字段无效")
+        moves = cfg.get("moves", [])
+        deletes = cfg.get("deletes", [])
+        check(type(moves) is list and type(deletes) is list, "移动或删除字段无效")
+        check(
+            all(
+                type(m) is dict
+                and set(m) == {"from", "to"}
+                and all(type(m[k]) is str for k in ("from", "to"))
+                for m in moves
+            )
+            and all(type(d) is str for d in deletes),
+            "移动或删除清单格式无效",
+        )
+        check(
+            not any(n.endswith((".md", ".txt")) for n in cfg["files"]) or cfg.get("allowDocs") is True,
+            "文档编辑或新建未授权",
+        )
+        check(not moves or cfg.get("allowMove") is True, "移动或重命名未授权")
+        check(not deletes or cfg.get("allowDelete") is True, "删除文件未授权")
+        check(
+            not any(m["from"].endswith((".md", ".txt")) for m in moves) or cfg.get("allowDocs") is True,
+            "文档移动未授权",
+        )
+        check(
+            not any(is_test(m["from"]) or is_test(m["to"]) for m in moves)
+            and not any(is_test(d) for d in deletes),
+            "不允许移动或删除测试入口",
+        )
+        check(
+            all(
+                m["from"] in cfg["files"]
+                and cfg["files"][m["from"]] is not None
+                and m["to"] in cfg["files"]
+                and cfg["files"][m["to"]] is None
+                for m in moves
+            ),
+            "移动清单与文件清单不一致",
+        )
+        check(
+            all(type(d) is str and d in cfg["files"] and cfg["files"][d] is not None for d in deletes),
+            "删除清单与文件清单不一致",
+        )
+        check(
+            len({m["from"] for m in moves}) == len(moves)
+            and len({m["to"] for m in moves}) == len(moves)
+            and len(set(deletes)) == len(deletes)
+            and not set(deletes).intersection(m["from"] for m in moves),
+            "移动或删除路径重复",
+        )
     check(re.fullmatch("[0-9a-f]{64}", cfg["sourceSha"]), "源码指纹异常")
 
 
@@ -103,12 +156,13 @@ def inspect_tree(cfg, state, expected=None):
         current = sources(tree)
     check(digest(original) == cfg["sourceSha"], "源码快照变化")
     new = {k for k, v in cfg["files"].items() if v is None}
-    if new:
+    if new and not any(cfg.get(k) for k in ("allowMove", "allowDelete", "allowDocs")):
         import addition87
 
         addition87.validate(sorted(new), list(original), sorted(cfg["files"].keys() - new), 100, True)
     check(
-        current.keys() - new == original.keys()
+        not (current.keys() - original.keys() - new)
+        and not (original.keys() - current.keys() - set(cfg["files"]))
         and all(current[n] == original[n] for n in current if n not in cfg["files"]),
         "超出工作树授权",
     )
@@ -184,7 +238,7 @@ class Check(unittest.TestCase):
 
 
 def tool_limit(files):
-    return max(48, 2 * len(files) + 8)
+    return max(48, 3 * len(files) + 16)
 
 
 def verify_chain(cfg, state, initial, records, *, final):
@@ -193,6 +247,8 @@ def verify_chain(cfg, state, initial, records, *, final):
     hashes = {k: sha(v.encode()) if v is not None else None for k, v in initial.items()}
     seen = set()
     tests = None
+    move_targets = {m["to"] for m in cfg.get("moves", [])}
+    move_pairs = {(m["from"], m["to"]) for m in cfg.get("moves", [])}
     for index, row in enumerate(records):
         name = row.get("path")
         if row["tool"] == "read_source" and name in hashes:
@@ -204,6 +260,7 @@ def verify_chain(cfg, state, initial, records, *, final):
                 and name in hashes
                 and hashes[name] is None
                 and cfg["files"][name] is None
+                and name not in move_targets
                 and row["before"] is None,
                 "新建链不符",
             )
@@ -213,11 +270,39 @@ def verify_chain(cfg, state, initial, records, *, final):
             check(name in seen and hashes[name] == row["before"], "修改链不符")
             hashes[name] = row["after"]
             tests = None
+        if row["tool"] == "move_source":
+            to = row.get("to")
+            check(
+                name in seen
+                and hashes.get(name) == row["before"]
+                and (name, to) in move_pairs
+                and to in hashes
+                and hashes[to] is None
+                and cfg["files"].get(to) is None
+                and row.get("after") == row["before"],
+                "移动链不符",
+            )
+            hashes[to] = row["after"]
+            hashes[name] = None
+            seen.add(to)
+            tests = None
+        if row["tool"] == "delete_source":
+            check(
+                name in seen
+                and hashes.get(name) == row["before"]
+                and cfg["files"].get(name) is not None
+                and name in cfg.get("deletes", [])
+                and row.get("after") is None,
+                "删除链不符",
+            )
+            hashes[name] = None
+            tests = None
         if row["tool"] == "run_tests":
             tests = row
     if final:
         check(
-            any(row["tool"] in ("replace_source", "create_source") for row in records) and tests,
+            any(row["tool"] in ("replace_source", "create_source", "move_source", "delete_source")
+                for row in records) and tests,
             "必须修改并在最后一次编辑后测试",
         )
     _, files = inspect_tree(cfg, state)

@@ -49,11 +49,15 @@ def apply(path, state, s, req):
     check(time.time() < req["expiresAt"], "合并票过期")
     names = sorted(x["path"] for x in s["changes"])
     check(names and set(names) <= set(target["files"]), "变更越界")
-    added=[k for k in names if target['files'][k] is None]
-    if added:
-        git(tree,'add','--',*added)
-        check(sorted(git(tree,'diff','--cached','--name-only',head,'--').decode().splitlines())==added
-              and time.time()<req['expiresAt'],'新增暂存异常')
+    git(tree, "add", "-A", "--", ".")
+    check(
+        sorted(
+            git(tree, "diff", "--cached", "--name-only", "--no-renames", head, "--").decode().splitlines()
+        )
+        == names
+        and time.time() < req["expiresAt"],
+        "变更暂存异常",
+    )
     git(
         tree,
         "-c",
@@ -62,11 +66,8 @@ def apply(path, state, s, req):
         "user.email=osas@localhost",
         "commit",
         "--no-gpg-sign",
-        "--only",
         "-m",
         "feat(osas): approved local project " + s["id"],
-        "--",
-        *names,
     )
     commit = git(tree, "rev-parse", "HEAD").decode().strip()
     check(

@@ -268,7 +268,7 @@ def prompt(s, phase, tag, *, available=None):
             '每批1至8个工具。每个文件尽量一次替换，多个文件可同批。最后一次编辑后必须运行 run_tests。收到真实结果且确实修改后再回 {"worked":true} 交给监督复核。'
             "你已在专属 Git worktree。先 read_source 读取每个相关文件，取 sha；"
             "用 replace_source(path,before=最新sha,old=精确唯一原文,new=替换内容) 真正写入授权文件，"
-            "保留已有功能、测试和断言。每次修改后使用新 sha。最终必须调用 run_tests()。不得删除、跳过测试或伪造结果。"
+            "保留已有功能、测试和断言。每次修改后使用新 sha。最终必须调用 run_tests()。测试入口不得删除或跳过，不得伪造结果。"
             '列清单可用 {"tool":"list_sources"}。测试基于当前工作树所有源码的只读副本，私有可写 /tmp。不可执行其他命令。'
             '不要回传文件内容、diff、解释或进度，结束只回 JSON {"worked":true}。工具错误则停止说明阻塞。'
         )
@@ -315,12 +315,32 @@ def prompt(s, phase, tag, *, available=None):
             pending_create = [
                 n
                 for n, body in (s.get("workingDraft") or s["draft"] or c["original"]).items()
-                if body is None
+                if body is None and target["files"].get(n) is None
             ]
-            context["operation"]["newPaths"] = pending_create
-            if pending_create:
+            move_targets = {m["to"] for m in target.get("moves", [])}
+            new_paths = [n for n in pending_create if n not in move_targets]
+            context["operation"]["newPaths"] = new_paths
+            if target.get("moves"):
+                context["operation"]["moves"] = target["moves"]
+            if target.get("deletes"):
+                context["operation"]["deletes"] = target["deletes"]
+            if new_paths:
                 instructions[phase] += (
-                    ' newPaths 是授权且尚未创建的实现路径，不能读取不存在的文件；对应原文为 null。只在 WORK 中使用控制器 JSON 工具 {"tool":"create_source","path":"确切新增路径","content":"完整新文件文本"}。先读取已有相关源码及测试，再新建，必要时同批精确修改已有文件并 run_tests。新建后如需再修改要先 read_source。'
+                    ' newPaths 是授权且尚未创建的文件路径，不能读取不存在的文件；对应原文为 null。只在 WORK 中使用控制器 JSON 工具 {"tool":"create_source","path":"确切新增路径","content":"完整新文件文本"}。先读取已有相关源码及测试，再新建，必要时同批精确修改已有文件并 run_tests。新建后如需再修改要先 read_source。'
+                )
+            if target.get("moves"):
+                instructions[phase] += (
+                    " moves 是唯一允许的移动/重命名对；先 read_source 旧路径，再在 WORK 使用 "
+                    '{"tool":"move_source","path":"旧路径","before":"最新sha","to":"新路径"}，不要用 create_source 创建移动目标。'
+                )
+            if target.get("deletes"):
+                instructions[phase] += (
+                    " deletes 是唯一允许删除的路径；先 read_source 取 sha，再在 WORK 使用 "
+                    '{"tool":"delete_source","path":"路径","before":"最新sha"}。'
+                )
+            if target.get("allowDocs"):
+                instructions[phase] += (
+                    " 已授权文档编辑：.md/.txt 文档也使用 read_source 和 replace_source 的同一 before/old/new 协议。"
                 )
             if "quickjs" in target["profiles"]:
                 instructions[phase] += (
@@ -393,7 +413,10 @@ def accept(s, req, raw, *, workspace_draft=None, available=None):
             return
         if strict and phase in ("ACK", "WORK"):
             check(
-                not any(r["tool"] in ("replace_source", "create_source") for r in s.get("activeTools", [])),
+                not any(
+                    r["tool"] in ("replace_source", "create_source", "move_source", "delete_source")
+                    for r in s.get("activeTools", [])
+                ),
                 "存在部分修改",
             )
             sup.fail_method(s, message)
@@ -479,9 +502,19 @@ def accept(s, req, raw, *, workspace_draft=None, available=None):
                 "目标偏离或证据不足。" + evidence + "\n建议：" + action + "\n请澄清如何回到原目标。",
             )
         elif s["phase"] == "GATE":
-            if s["config"].get("repository") and any(v is None for v in s["draft"].values()):
-                ask(s, "diagnosis", "新增清单尚未完整落盘，停止交付。")
-                return
+            if s["config"].get("repository"):
+                target = s["config"].get("target") or {}
+                move_targets = {m["to"] for m in target.get("moves", [])}
+                pending = [
+                    path
+                    for path, body in s["draft"].items()
+                    if body is None
+                    and target.get("files", {}).get(path) is None
+                    and path not in move_targets
+                ]
+                if pending:
+                    ask(s, "diagnosis", "新增清单尚未完整落盘，停止交付。")
+                    return
             if strict:
                 if learning:
                     try:
@@ -615,7 +648,16 @@ def accept(s, req, raw, *, workspace_draft=None, available=None):
             if row["verdict"] == "PASS":
                 if is_patch:
                     check(
-                        quote and any(body and row["quote"] in body for body in s["draft"].values()),
+                        quote
+                        and (
+                            any(body and row["quote"] in body for body in s["draft"].values() if body is not None)
+                            or any(
+                                body
+                                and row["quote"] in body
+                                for name, body in s["config"]["original"].items()
+                                if s["draft"].get(name) is None
+                            )
+                        ),
                         "UNBOUND_QUOTE",
                     )
                 else:
@@ -1400,7 +1442,9 @@ class Manager:
                         if s["config"].get("oversight"):
                             check(
                                 not any(
-                                    r["tool"] in ("replace_source", "create_source")
+                                    r["tool"] in (
+                                        "replace_source", "create_source", "move_source", "delete_source"
+                                    )
                                     for r in s.get("activeTools", [])
                                 ),
                                 "已有部分修改，先核对现场",
@@ -1896,7 +1940,12 @@ class Manager:
                     )
                 else:
                     check(
-                        not any(row["tool"] in ("replace_source", "create_source") for row in work_log),
+                        not any(
+                            row["tool"] in (
+                                "replace_source", "create_source", "move_source", "delete_source"
+                            )
+                            for row in work_log
+                        ),
                         "中途请示，核对工作树",
                     )
             if c.get("adopt") and role == "main":
@@ -2025,7 +2074,10 @@ class Manager:
                         sup.fail_method(s, "连续两批无新读写或有效测试，换方法，避免空转", exhausted=True)
                         log(s, "blocked", s["correctionReason"])
                         if s.get("repair84") or any(
-                            row["tool"] in ("replace_source", "create_source") for row in work_log
+                            row["tool"] in (
+                                "replace_source", "create_source", "move_source", "delete_source"
+                            )
+                            for row in work_log
                         ):
                             reconcile(s, "工作树已有部分修改且无进展，保留现场，不重复派发。")
                         else:
@@ -2052,7 +2104,9 @@ class Manager:
                     log(
                         s,
                         "worktree",
-                        f"主控直接编辑 {sum(r['tool'] in ('replace_source','create_source') for r in work_log)} 次，已回读实际文件；控制器将独立复测。",
+                        "主控直接编辑 "
+                        f"{sum(r['tool'] in ('replace_source', 'create_source', 'move_source', 'delete_source') for r in work_log)}"
+                        " 次，已回读实际文件；控制器将独立复测。",
                     )
                 if phase == "DISCOVER":
                     question = intake86.accept(s, req, reply, available)

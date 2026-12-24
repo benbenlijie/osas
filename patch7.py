@@ -22,11 +22,12 @@ def text_bytes(text, *, worktree=False):
 
 
 def file_diff(name, old, new):
+    new_lines = [] if new is None else new.splitlines(keepends=True)
     diff = difflib.unified_diff(
         (old or "").splitlines(keepends=True),
-        new.splitlines(keepends=True),
+        new_lines,
         "/dev/null" if old is None else "a/" + name,
-        "b/" + name,
+        "/dev/null" if new is None else "b/" + name,
     )
     return "".join(
         line if line.endswith("\n") else line + "\n\\ No newline at end of file\n" for line in diff
@@ -78,11 +79,12 @@ def build_patch(files, original, draft, *, worktree=False):
     total = 0
     draft_bytes = {}
     for path in paths:
-        if worktree and original[path] is None and draft[path] is None:
+        if original[path] is None and draft[path] is None:
             continue
-        draft_bytes[path] = text_bytes(draft[path], worktree=worktree)
-        total += len(draft[path])
-        check(total <= (96000 if worktree else 24000), "草稿合计超过字符限制")
+        if draft[path] is not None:
+            draft_bytes[path] = text_bytes(draft[path], worktree=worktree)
+            total += len(draft[path])
+            check(total <= (96000 if worktree else 24000), "草稿合计超过字符限制")
 
     parts = []
     changes = []
@@ -96,7 +98,7 @@ def build_patch(files, original, draft, *, worktree=False):
             {
                 "path": path,
                 "beforeSha": files[path],
-                "afterSha": sha(draft_bytes[path]),
+                "afterSha": None if draft[path] is None else sha(draft_bytes[path]),
                 "additions": sum(line.startswith("+") for line in body),
                 "deletions": sum(line.startswith("-") for line in body),
             }
@@ -115,5 +117,6 @@ def check_review(files, original, draft, evidence, *, worktree=False) -> None:
     for path, quote in evidence.items():
         check(type(quote) is str and 1 <= len(quote) <= 500, "引文必须是 1–500 个字符的字符串")
         check(bool(quote.strip()), "引文不能是纯空白")
-        check(quote in draft[path], "引文未命中对应草稿正文")
+        body = original[path] if draft[path] is None else draft[path]
+        check(body is not None and quote in body, "引文未命中对应草稿正文")
     return None

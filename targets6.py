@@ -176,7 +176,12 @@ def load(path, state):
     if internal:
         check(kind == "patch" and "tree" in cfg and cfg.get("layout") == "auto86", "内部预设仅限自动工作树")
     check(
-        kind in ("repo", "patch", "local", "ssh") and all(type(cfg[k]) is str for k in cfg if k != "files"),
+        kind in ("repo", "patch", "local", "ssh")
+        and all(
+            type(cfg[k]) is str
+            for k in cfg
+            if k not in ("files", "moves", "deletes", "allowMove", "allowDelete", "allowDocs")
+        ),
         "预设类型无效",
     )
     for k, n in [("label", 60), ("scope", 500)]:
@@ -187,6 +192,9 @@ def load(path, state):
             extra.update({"tree", "suite", "sourceSha"})
             if cfg.get("layout") == "auto86":
                 extra.update({"layout", "profiles"})
+                for key in ("allowMove", "allowDelete", "allowDocs", "moves", "deletes"):
+                    if key in cfg:
+                        extra.add(key)
         elif kind == "patch" and cfg.get("testMode") == "unittest71":
             extra.add("testMode")
         root = Path(cfg["root"])
@@ -266,6 +274,8 @@ def bind(path, state, target):
 
 
 def check_syntax(name, draft):
+    if draft is None:
+        return
     if name.endswith(".json"):
         parsed = json.loads(draft, object_pairs_hook=unique_fields)
         json.dumps(parsed, allow_nan=False, ensure_ascii=False).encode()

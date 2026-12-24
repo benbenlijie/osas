@@ -31,6 +31,8 @@ FIELDS = {
     "read_source": {"path"},
     "replace_source": {"path", "before", "old", "new"},
     "create_source": {"path","content"},
+    "move_source": {"path", "before", "to"},
+    "delete_source": {"path", "before"},
     "run_tests": set(),
 }
 

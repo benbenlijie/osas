@@ -150,6 +150,15 @@ def preview(path, state, memory):
 def describe(root, base, files):
     report = scan86.analyze(files)
     editable, profiles, unsupported = profile87.candidates(files, report)
+    docs = sorted(
+        p
+        for p, v in files.items()
+        if re.fullmatch(profile87.DOC, p)
+        and p not in report["invalid"]
+        and v.strip()
+        and len(v) <= 96000
+        and "\r" not in v
+    )
     report["frameworks"] = sorted(
         set(report["frameworks"]) | set(profiles.values()) | ({"node:test"} if unsupported else set())
     )
@@ -177,6 +186,7 @@ def describe(root, base, files):
         name=root.name,
         report=report,
         editable=editable,
+        docs=docs,
         profiles=profiles,
         unsupported=unsupported,
         disabled=disabled,

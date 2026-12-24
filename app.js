@@ -67,7 +67,7 @@ $('wait810').onclick=()=>{
 };
 function invalidateRepo(){
  clear89();
- ++scanRound;repo=null;repoIssue='';$('confirmSnapshot').checked=false;$('scope810').hidden=true;inputs.allowCreate.checked=false;inputs.allowMerge.checked=false;inputs.share.checked=inputs.treeWrite.checked=inputs.consent.checked=false;
+ ++scanRound;repo=null;repoIssue='';$('confirmSnapshot').checked=false;$('scope810').hidden=true;for(const k of ['allowCreate','allowDocs','allowMove','allowDelete','allowMerge'])inputs[k].checked=false;inputs.share.checked=inputs.treeWrite.checked=inputs.consent.checked=false;
  $('repoInfo').hidden=true;$('repoFiles').textContent='';
  text('repoNote','先在本机检查目录，不向模型发送数据。');
 }
@@ -103,12 +103,19 @@ function projectReport(s){
  text('repoSummary',`${r.name} · ${r.branch} @ ${r.head.slice(0,12)} · ${r.report.stacks.join(' / ')} · 最多编辑 ${r.limit} 份文件`);
  $('repoPlan').replaceChildren();
  if(r.snapshot)entry('repoPlan','私有源码快照 · 仅导出',`${r.snapshot.path} · ${r.files.length} 份 · ${r.sourceSha.slice(0,12)}。原目录后续变化不会同步。`);
- if(plan){entry('repoPlan','Supervisor 选定的范围',plan.reason);if(plan.edits.length)entry('repoPlan','允许编辑',plan.edits.join('、'));if(plan.create?.length)entry('repoPlan','允许新建',plan.create.join('、'));entry('repoPlan','固定隔离测试',plan.tests.map(n=>r.profiles[n]+' · '+n).join('\n'))}
+ if(plan){
+  entry('repoPlan','Supervisor 选定的范围',plan.reason);
+  if(plan.edits.length)entry('repoPlan','允许编辑',plan.edits.join('、'));
+  if(plan.create?.length)entry('repoPlan','允许新建',plan.create.join('、'));
+  if(plan.moves?.length)entry('repoPlan','允许移动',plan.moves.map(m=>m.from+' → '+m.to).join('\n'));
+  if(plan.deletes?.length)entry('repoPlan','允许删除',plan.deletes.join('\n'));
+  entry('repoPlan','固定隔离测试',plan.tests.map(n=>r.profiles[n]+' · '+n).join('\n'));
+ }
  if(t)entry('repoPlan','codex/'+t.tree,s.treeLocation+(s.merged?'\n已完成本地合并。':s.config.allowMerge?'\n导出后可单独批准本地快进合并。':'\n仅导出补丁，不合并。'));
  else if(!plan)entry('repoPlan','只读取证',`已查阅 ${s.reads86||0} 批源码，主仓库不写入。`);
 }
 function describe(t){
- if(t.tree)return `Git Worktree · codex/${t.tree}\n${t.scope}\n基线 ${t.branch} @ ${t.head.slice(0,12)}\n允许编辑：${Object.keys(t.files).join('、')}\n测试：${t.suite}\n预设指纹：${t.fingerprint}`;
+ if(t.tree)return `Git Worktree · codex/${t.tree}\n${t.scope}\n基线 ${t.branch} @ ${t.head.slice(0,12)}\n允许编辑：${Object.keys(t.files).join('、')}${t.moves?.length?'\n允许移动：'+t.moves.map(m=>m.from+' → '+m.to).join('、'):''}${t.deletes?.length?'\n允许删除：'+t.deletes.join('、'):''}\n测试：${t.suite}\n预设指纹：${t.fingerprint}`;
  if(t.kind==='patch')return `${kinds.patch} · ${t.label}\n${t.scope}\n${t.branch} @ ${t.head.slice(0,12)}\n${Object.keys(t.files).sort().map(n=>n+'  '+t.files[n].slice(0,12)).join('\n')}\n预设指纹：${t.fingerprint}`;
  return `${kinds[t.kind]} · ${t.label}\n${t.scope}\n${t.kind==='repo'?t.branch+' / '+t.file+' @ '+t.head.slice(0,12)+'\n原文件 SHA-256：'+t.fileSha:'一次性槽位：'+t.slot+'\n配方 SHA-256：'+t.recipeSha}\n预设指纹：${t.fingerprint}`;
 }
@@ -179,6 +186,9 @@ function summary(){
  const multi=auto||(scoped&&preset?.kind==='patch');
  const tree=auto||!!(multi&&preset.tree);
  $('createPermit').hidden=!auto;inputs.allowCreate.disabled=!auto;if(!auto)inputs.allowCreate.checked=false;
+ for(const [id,name] of [['docsPermit','allowDocs'],['movePermit','allowMove'],['deletePermit','allowDelete']]){
+  $(id).hidden=!auto;inputs[name].disabled=!auto;if(!auto)inputs[name].checked=false;
+ }
  $('mergePermit').hidden=!auto||snap;inputs.allowMerge.disabled=!auto||snap;if(!auto)inputs.allowMerge.checked=false;
  $('limit86').hidden=$('autoName').hidden=!auto;$('fileLimit').disabled=!auto;
  inputs.name.required=inputs.criteria.required=!auto;
@@ -188,7 +198,7 @@ function summary(){
  if(!preset){
   text('scope',auto?(repo?`${repo.name} · Supervisor 查阅源码后选择文件和测试，启动后创建 codex/ 独立分支。`:'请先检查项目目录。'):'');
   text('targetHint',auto?'默认连续推进，不等下次三问。故障恢复和偏离纠正可另行开启。':'未选择目录时只处理文本。');
-  $('treePermit').querySelector('span').textContent='允许创建专属 Git Worktree，由 Supervisor 在文件上限内选择已有 Python / JavaScript 文件和固定测试（unittest、pytest 或同步 QuickJS），Main 可编辑选定文件并在断网沙箱测试。开发阶段不提交、合并或推送。';
+  $('treePermit').querySelector('span').textContent='允许创建专属 Git Worktree，由 Supervisor 在文件上限内选择已有 Python / JavaScript、按需授权文档和固定测试（unittest、pytest 或同步 QuickJS），Main 仅可在冻结权限内编辑、移动或删除并在断网沙箱测试。开发阶段不提交、合并或推送。';
  }
  if(inputs.main){for(const role of ['main','supervisor']){
    const option=inputs[role].querySelector('[value=claude]');option.disabled=auto||option.dataset.missing==='yes';
@@ -221,7 +231,7 @@ function summary(){
  for(const role of ['supervisor','main'])if(inputs[role+'Model'])inputs[role+'Model'].placeholder=inputs[role+'Model'].required?'必填 · OpenCode 用 provider/model':'默认 · OpenCode 用 provider/model';
  if(adopt&&auto)text('testHint','原 Supervisor 交接另计 1 次，单项总计至少 14 次；另行核对长期推进、故障恢复和纠偏授权。');
  if(preset)text('targetHint',tree?'独立工作树：每个项目绑定一个新分支。严格监督基础 4 次请求，每项至少 6 次，复查和返工另计。':scoring?'隔离验收需要明确填写两个模型名称。点击启动会使用真实 CLI，可能计费。':scoped?'严格监督基础 4 次，每项至少 4 次请求；定时复查与返工另计。仅限一次批准，不自动提交或发布。':'选择预设才会接入，默认不读取仓库。');
- text('summary',`${adopt?'接管原 Supervisor · ':''}${auto&&inputs.allowCreate.checked?'允许新建 · ':''}${auto&&inputs.allowMerge.checked?'可另批本地合并 · ':''}${auto?(repo?.name||'请检查仓库')+' · ':scoped?preset.label+' · ':''}${inputs.continuous.checked?'自动派单 · 长期自主推进 · ':inputs.authority.value==='auto'?'自动派单 · ':'逐单确认 · '}${labels[inputs.supervisor.value]||'未选择'} → ${labels[inputs.main.value]||'未选择'} · 至多 ${inputs.maxCalls.value} 次请求 / ${inputs.minutes.value} 分钟${Number(inputs.minutes.value)>=60&&Number(inputs.minutes.value)%60===0?`（${Number(inputs.minutes.value)/60} 小时）`:''} · 单次请求 ≤ ${inputs.requestMinutes.value} 分钟 · 每 ${inputs.interval.value} 分钟复核`);
+ text('summary',`${adopt?'接管原 Supervisor · ':''}${auto&&inputs.allowCreate.checked?'允许新建 · ':''}${auto&&inputs.allowDocs.checked?'允许文档 · ':''}${auto&&inputs.allowMove.checked?'允许移动 · ':''}${auto&&inputs.allowDelete.checked?'允许删除 · ':''}${auto&&inputs.allowMerge.checked?'可另批本地合并 · ':''}${auto?(repo?.name||'请检查仓库')+' · ':scoped?preset.label+' · ':''}${inputs.continuous.checked?'自动派单 · 长期自主推进 · ':inputs.authority.value==='auto'?'自动派单 · ':'逐单确认 · '}${labels[inputs.supervisor.value]||'未选择'} → ${labels[inputs.main.value]||'未选择'} · 至多 ${inputs.maxCalls.value} 次请求 / ${inputs.minutes.value} 分钟${Number(inputs.minutes.value)>=60&&Number(inputs.minutes.value)%60===0?`（${Number(inputs.minutes.value)/60} 小时）`:''} · 单次请求 ≤ ${inputs.requestMinutes.value} 分钟 · 每 ${inputs.interval.value} 分钟复核`);
  const memoryReady=notebook.ready(adopt||auto||scoped&& !['repo','patch'].includes(preset.kind));
  const gaps=[];
  if(!ready||saving)gaps.push(saving?'操作处理中':'等待本机服务连接');
@@ -386,14 +396,19 @@ function runRoute(s){
 }
 let desk=null;
 function when814(at){return new Date(at*1000).toLocaleString('zh-CN',{hour12:false})}
+function permissionScope814(cfg){
+ const rows=[['allowCreate','可新建'],['allowDocs','可改文档'],['allowMove','可移动'],['allowDelete','可删除']];
+ const on=rows.filter(([key])=>cfg?.[key]).map(([,label])=>label);
+ return on.length?on.join(' · '):'仅修改现有代码';
+}
 function reuseScope814(cfg){
  if(!automatic())return '仅文本';
  const limit=cfg?.repository?.limit??Number($('fileLimit').value);
- const create=cfg?.allowCreate??inputs.allowCreate.checked;
- return `${repo?.path||'请检查仓库'} · ${repo?.head?.slice(0,10)||'未冻结'} · 文件上限 ${limit} · ${create?'允许新建':'不新建'}`;
+ const flags=cfg||Object.fromEntries(['allowCreate','allowDocs','allowMove','allowDelete'].map(k=>[k,inputs[k].checked]));
+ return `${repo?.path||'请检查仓库'} · ${repo?.head?.slice(0,10)||'未冻结'} · 文件上限 ${limit} · ${permissionScope814(flags)}`;
 }
 function grantScope814(g){
- return g.mode==='text'?'仅文本':`独立工作树${g.head?' @ '+String(g.head).slice(0,10):''} · 文件上限 ${g.fileLimit??'已冻结'}`;
+ return g.mode==='text'?'仅文本':`独立工作树${g.head?' @ '+String(g.head).slice(0,10):''} · 文件上限 ${g.fileLimit??'已冻结'} · ${permissionScope814(g)}`;
 }
 function grantNote814(g,delegated=false){
  const uses=g.uses??1,remaining=g.remaining??uses;
@@ -489,11 +504,11 @@ $('grant814').onclick=()=>{
  if(automatic()){
   if(!repo||repo.path!==$('repoPath').value||!inputs.share.checked||!inputs.treeWrite.checked)return error('请先检查目录，并明确授权源码与工作树。');
   cfg.repository={token:repo.token,limit:Number($('fileLimit').value)};
-  for(const k of ['share','treeWrite','continuous','allowCreate','autoRecover','autoRework'])cfg[k]=inputs[k].checked;
+  for(const k of ['share','treeWrite','continuous','allowCreate','allowDocs','allowMove','allowDelete','autoRecover','autoRework'])cfg[k]=inputs[k].checked;
   if(snapshotMode())cfg.confirmSnapshot=$('confirmSnapshot').checked;
  }
  const draft=desk.draft;
- const scope=automatic()?`${repo.path} · ${repo.head.slice(0,10)} · 文件上限 ${cfg.repository.limit} · ${cfg.allowCreate?'允许新建':'不新建'}`:'仅文本';
+ const scope=automatic()?`${repo.path} · ${repo.head.slice(0,10)} · 文件上限 ${cfg.repository.limit} · ${permissionScope814(cfg)}`:'仅文本';
  let reuse;try{reuse=reusePolicy814(cfg)}catch(e){return error(e.message)}
  const title=draft?`立即启动上方待办 ${draft.request_id}`:reuse?`允许本机 Agent 在 ${reuse.hours} 小时内使用冻结范围最多启动 ${reuse.uses} 次`:'允许本机 Agent 在 10 分钟内指定任意一个目标并启动一次';
  const policy=reuse?`复用委托：冻结 ${reuse.uses} 次 · 总请求预算 ${reuse.uses*cfg.maxCalls} 次（每次最多 ${cfg.maxCalls} 次请求 / ${cfg.minutes} 分钟） · 有效期 ${reuse.hours} 小时（授权时起算，最晚须在失效前 ${cfg.minutes} 分钟启动） · 初始剩余 ${reuse.uses} 次。撤销后剩余次数作废。`:`默认单次：10 分钟内一次 · 最多 ${cfg.maxCalls} 次请求 / ${cfg.minutes} 分钟 · 初始剩余 1 次。启动或撤销后失效。`;
@@ -620,9 +635,9 @@ form.oninput=e=>{
  if(e.target===inputs.authority)manualDispatch=inputs.authority.value==='confirm';
  if(e.target===inputs.continuous)preferContinuous=inputs.continuous.checked;
  if(e.target===inputs.mainModel)autoModel='';
- if(e.target===inputs.main&&autoModel){inputs.mainModel.value='';autoModel=''}if([$('adoptMode'),$('thread89'),inputs.supervisor,inputs.supervisorModel].includes(e.target))clear89();if(e.target===inputs.target){inputs.share.checked=inputs.treeWrite.checked=false;if(!preset)invalidateRepo()}if(e.target.id==='fileLimit'||e.target===inputs.allowMerge||e.target===inputs.allowCreate)inputs.treeWrite.checked=false;if(e.target!==inputs.consent)inputs.consent.checked=false;summary()};
+ if(e.target===inputs.main&&autoModel){inputs.mainModel.value='';autoModel=''}if([$('adoptMode'),$('thread89'),inputs.supervisor,inputs.supervisorModel].includes(e.target))clear89();if(e.target===inputs.target){inputs.share.checked=inputs.treeWrite.checked=false;if(!preset)invalidateRepo()}if(e.target.id==='fileLimit'||['allowMerge','allowCreate','allowDocs','allowMove','allowDelete'].includes(e.target.name))inputs.treeWrite.checked=false;if(e.target!==inputs.consent)inputs.consent.checked=false;summary()};
 $('sample').onclick=()=>{if((inputs.goal.value||inputs.criteria.value)&&!confirm('替换当前尚未提交的目标和验收条件？'))return;inputs.name.value='上线检查清单';inputs.goal.value='为第一次发布内部网页的团队编写一份可勾选的上线检查清单，使用 Markdown。';inputs.criteria.value='覆盖发布准备、上线验证和回滚三个阶段\n每项列出负责人角色和可核验的完成依据\n文末说明何时应停止发布';inputs.consent.checked=false;summary()};
-form.onsubmit=e=>{e.preventDefault();if($('start').disabled)return;const cfg=Object.fromEntries(new FormData(form));if($('adoptMode').checked){if(!original89||!$('confirm89').checked||!([original89.uid,'codex://threads/'+original89.uid].includes($('thread89').value)))return error('请先检查并授权原对话');cfg.adopt={token:original89.token,confirm:true}}for(const k of ['maxCalls','minutes','interval','requestMinutes'])cfg[k]=Number(cfg[k]);for(const k of ['consent','desktop','share','paced','autoRework','isolatedTests','treeWrite','strict','autoRecover','continuous','allowMerge','allowCreate'])cfg[k]=inputs[k].checked;if(cfg.adopt)cfg.strict=true;if(automatic()){if(!repo||repo.path!==$('repoPath').value){invalidateRepo();summary();return error('目录已变化，请重新检查。')}cfg.repository={token:repo.token,limit:Number($('fileLimit').value)};if(snapshotMode()){cfg.confirmSnapshot=$('confirmSnapshot').checked;if(cfg.adopt)cfg.privateHandoff=$('privateHandoff').checked}cfg.target='';cfg.historyPack=''}if(!cfg.strict)cfg.historyPack='';const memory=notebook.selection();if(memory)cfg.memory=memory;const journey=trail.selection();if(journey)cfg.journey=journey;change('start',{form:cfg,previous:active})};
+form.onsubmit=e=>{e.preventDefault();if($('start').disabled)return;const cfg=Object.fromEntries(new FormData(form));if($('adoptMode').checked){if(!original89||!$('confirm89').checked||!([original89.uid,'codex://threads/'+original89.uid].includes($('thread89').value)))return error('请先检查并授权原对话');cfg.adopt={token:original89.token,confirm:true}}for(const k of ['maxCalls','minutes','interval','requestMinutes'])cfg[k]=Number(cfg[k]);for(const k of ['consent','desktop','share','paced','autoRework','isolatedTests','treeWrite','strict','autoRecover','continuous','allowMerge','allowCreate','allowDocs','allowMove','allowDelete'])cfg[k]=inputs[k].checked;if(cfg.adopt)cfg.strict=true;if(automatic()){if(!repo||repo.path!==$('repoPath').value){invalidateRepo();summary();return error('目录已变化，请重新检查。')}cfg.repository={token:repo.token,limit:Number($('fileLimit').value)};if(snapshotMode()){cfg.confirmSnapshot=$('confirmSnapshot').checked;if(cfg.adopt)cfg.privateHandoff=$('privateHandoff').checked}cfg.target='';cfg.historyPack=''}if(!cfg.strict)cfg.historyPack='';const memory=notebook.selection();if(memory)cfg.memory=memory;const journey=trail.selection();if(journey)cfg.journey=journey;change('start',{form:cfg,previous:active})};
 $('probe').onclick=async()=>{
  if(!ready||closed||saving||$('probe').disabled)return;
  $('probe').disabled=true;

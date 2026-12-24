@@ -211,6 +211,23 @@ def test_worktree_and_supervisor_roundtrip(fresh):  # noqa: F811
     assert not s["decisions"] and not s.get("result")
 
 
+def test_worktree_structure_permissions_are_frozen_in_grant(fresh):  # noqa: F811
+    m, repo = fresh
+    d = delegate814.Desk(m)
+    d.owner(dict(action="enable"))
+    opts = options(m, repo)
+    form = {
+        k: v
+        for k, v in opts.items()
+        if k not in ("name", "criteria", "strict", "goal", "source")
+    }
+    form.update(allowCreate=True, allowDocs=True, allowMove=True, allowDelete=True)
+    grant(d, form)
+    summary = d.panel()["grant"]
+    assert all(summary[k] is True for k in ("allowCreate", "allowDocs", "allowMove", "allowDelete"))
+    assert summary["mode"] == "worktree" and summary["fileLimit"] == 1
+
+
 def test_browser_grant_and_draft_review(desk):
     m = desk.manager
     server = launch.serve(m)
@@ -243,6 +260,53 @@ def test_browser_grant_and_draft_review(desk):
             expect(page.locator("#target")).to_contain_text("<b>test</b>")
             assert not errors and len(m.projects) == 1 and not m.projects[m.active]["calls"]
             assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+            b.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_browser_structure_permissions_are_visible_and_frozen(fresh):  # noqa: F811
+    m, repo = fresh
+    server = launch.serve(m)
+    d = server.desk
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with sync_playwright() as pw:
+            b = pw.chromium.launch()
+            page = b.new_page(viewport={"width": 390, "height": 840})
+            page.set_default_timeout(8000)
+            errors, dialogs = [], []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("dialog", lambda dialog: (dialogs.append(dialog.message), dialog.accept()))
+            page.goto("http://" + server.host + "/#" + server.key)
+            expect(page.locator("#health")).to_have_text("本机已连接")
+            page.click("#desk814 summary")
+            page.click("#toggleMcp")
+            expect(page.locator("#mcpState")).to_contain_text("查询")
+            page.fill("#repoPath", str(repo))
+            page.click("#scanRepo")
+            expect(page.locator("#repoInfo")).to_be_visible()
+            for selector in ("#createPermit", "#docsPermit", "#movePermit", "#deletePermit"):
+                expect(page.locator(selector)).to_be_visible()
+            page.fill("[name=mainModel]", "demo")
+            page.fill("[name=supervisorModel]", "demo")
+            page.check("[name=allowCreate]")
+            page.check("[name=allowDocs]")
+            page.check("[name=allowMove]")
+            page.check("[name=allowDelete]")
+            page.check("[name=share]")
+            page.check("[name=treeWrite]")
+            page.check("[name=consent]")
+            expect(page.locator("#summary")).to_contain_text("允许文档")
+            expect(page.locator("#summary")).to_contain_text("允许移动")
+            expect(page.locator("#summary")).to_contain_text("允许删除")
+            page.click("#grant814")
+            expect(page.locator("#mcpState")).to_contain_text("等待下一条")
+            grant = d.panel()["grant"]
+            assert all(grant[k] is True for k in ("allowCreate", "allowDocs", "allowMove", "allowDelete"))
+            assert grant["mode"] == "worktree" and "允许文档" in dialogs[-1]
+            assert not errors and page.evaluate("document.documentElement.scrollWidth<=innerWidth")
             b.close()
     finally:
         server.shutdown()

@@ -79,7 +79,10 @@
 </div></div><div class="pair" id="providers"></div><p id="availability" class="note"></p></section></div>
 <aside class="stack"><section><h2><i>03</i> 授权和预算</h2>
 <label>派发权限<select name="authority"><option value="confirm">每次派单先征求我同意</option><option value="auto">自动派单，遇到阻塞再问我</option></select></label>
-<label id="createPermit" class="check" hidden><input name="allowCreate" type="checkbox"><span>允许新建实现文件 <small>默认关闭 · 最多 4 份，计入文件上限；仅限已有目录，不能覆盖或新建测试</small></span></label>
+<label id="createPermit" class="check" hidden><input name="allowCreate" type="checkbox"><span>允许新建实现文件 <small>默认关闭 · 最多 4 份，计入文件上限；仅限已有目录，或允许移动时按规则新建目录，不能覆盖或新建测试</small></span></label>
+<label id="docsPermit" class="check" hidden><input name="allowDocs" type="checkbox"><span>允许编辑和新建文档 <small>默认关闭 · Markdown / TXT；移动文档还需允许移动；仍需逐字引用原文</small></span></label>
+<label id="movePermit" class="check" hidden><input name="allowMove" type="checkbox"><span>允许移动/重命名并新建目录 <small>默认关闭 · 仅限冻结的 moves 清单；文档另需允许文档权限；测试入口不可移动</small></span></label>
+<label id="deletePermit" class="check" hidden><input name="allowDelete" type="checkbox"><span>允许删除授权文件 <small>默认关闭 · 仅限冻结的 deletes 清单；测试入口不可删除</small></span></label>
 <label id="mergePermit" class="check" hidden><input name="allowMerge" type="checkbox"><span>审核后提供本地合并选项 <small>默认仅导出；合并需另行确认，写入原分支，不推送</small></span></label>
 <label id="limit86" hidden>最多允许修改和新建的文件总数 <small>1–100 份，原文及候选各合计 ≤96,000 字符</small><input type="number" id="fileLimit" min="1" max="100" value="4" required></label>
 <div id="patchOptions" hidden>

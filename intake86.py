@@ -48,9 +48,10 @@ def configure(form, c, info):
             c[k] = True
     c["repository"] = dict(info, limit=limit, derive=not form.get("criteria", "").strip())
     check(not info["blocked"], info["blocked"])
-    allow = form.get("allowCreate", False)
-    check(type(allow) is bool, "新建授权无效")
-    c["repository"]["allowCreate"] = allow
+    for key in ("allowCreate", "allowDocs", "allowMove", "allowDelete"):
+        value = form.get(key, False)
+        check(type(value) is bool, "文件结构或文档授权无效")
+        c["repository"][key] = value
     check(
         c["maxCalls"] >= minimum(c, len(c["acs"])) + 3, "需预留取证、选定范围与再次三问的请求，单项至少 13 次"
     )
@@ -82,6 +83,9 @@ def prompt(s, tag):
     c = s["config"]
     r = c["repository"]
     seen = s.get("seen86", {})
+    editable = list(r["editable"])
+    if r.get("allowDocs"):
+        editable.extend(r.get("docs", []))
     ctx = dict(
         supervisionPhase="DISCOVER",
         goal=c["goal"],
@@ -92,10 +96,14 @@ def prompt(s, tag):
         inventory=r["files"],
         stacks=r["report"]["stacks"],
         frameworks=r["report"]["frameworks"],
-        editable=r["editable"],
+        editable=editable,
+        docEditable=r.get("docs", []) if r.get("allowDocs") else [],
         tests=r["tests"],
         testProfiles=r["profiles"],
         allowCreate=r["allowCreate"],
+        allowDocs=r.get("allowDocs", False),
+        allowMove=r.get("allowMove", False),
+        allowDelete=r.get("allowDelete", False),
         limit=r["limit"],
         seen=seen,
         inspectRemaining=_batches(r) - s.get("reads86", 0),
@@ -130,13 +138,43 @@ def prompt(s, tag):
         "edits 是 editable 子集。整个变更范围至少含一个非测试实现，修改与新建合计不超过 limit；需补测试时将对应测试也列入 edits。tests 从 tests 列表选1到8个，包括所有要编辑的测试。"
         "quotes 精确覆盖两者并集，每条逐字1到200字符，reason 1到500字符。"
     )
-    if r["allowCreate"]:
+    if r["allowCreate"] or r.get("allowDocs"):
+        kind = []
+        if r["allowCreate"]:
+            kind.append(
+                "普通 .py 或 .js 实现（模块名和目录段用 ASCII 字母或下划线开头、后接字母数字下划线；"
+                "禁止新测试、配置、初始化文件，最多5层目录）"
+            )
+        if r.get("allowDocs"):
+            kind.append("Markdown/TXT 文档（.md 或 .txt）")
+        parent_rule = (
+            "父目录须已存在，或按已授权的移动/结构规则新建"
+            if r.get("allowMove")
+            else "父目录须已存在且不得新建目录"
+        )
         instructions += (
-            " Owner 允许新建。确需新文件时，在 scope 内另加 create 字符串数组，仅普通 .py 或 .js 实现（模块名和目录段都用 ASCII 字母或下划线开头、后接字母数字下划线，在有现有文件的同一目录内，最多5层目录；禁止新测试、配置、初始化文件或目录），最多4份。"
-            "新路径不得出现在 edits、tests、quotes；edits 可空，edits 和 create 合计不超 limit，至少一个非测试实现可来自 create。必须查阅并引用已有测试，reason 中说明新增依据。"
+            " Owner 允许新建以下类型：" + "；".join(kind) + "，合计最多4份。"
+            "确需新文件时，在 scope 内另加 create 字符串数组；" + parent_rule + "。"
+            "新路径不得出现在 edits、tests、quotes；edits 可空，edits 与 create 合计不超 limit。"
+            "整个 scope 至少包含一个非测试文件。"
+            "必须查阅并引用已有测试，reason 中说明新增依据。"
         )
     else:
-        instructions += " 不允许新增文件。"
+        instructions += " 不允许通过 create 新增文件（move 的目标另按 moves 授权）。"
+    if r.get("allowDocs"):
+        instructions += (
+            " Owner 允许编辑或移动 Markdown/TXT 文档：docEditable 中的路径可加入 edits 或 moves；"
+            "文档的 quotes 仍须逐字引用已查原文。"
+        )
+    if r.get("allowMove"):
+        instructions += (
+            " Owner 允许移动/重命名：可在 scope 内增加 moves 数组，每项精确为 {\"from\":\"旧路径\",\"to\":\"新路径\"}；"
+            "from 必须在 edits 且已查阅，to 不得已存在，须保持扩展名一致；测试入口不可移动。"
+        )
+    if r.get("allowDelete"):
+        instructions += (
+            " Owner 允许删除：可在 scope 内增加 deletes 字符串数组；每个路径必须在 edits 且已查阅；测试入口不可删除。"
+        )
     if derive:
         instructions += " 回复 scope 时还须在与 scope 同级的顶层附 criteria 字符串数组：完整覆盖用户目标，按依赖顺序给出1至 maxItems 条可独立验证的验收项，每项1至300字。只按目标实际需要拆分，简单任务仅1项，不扩大范围，不为填满时间或预算制造任务。"
     return (
@@ -254,7 +292,10 @@ def prepare(s, folder):
     check(out.resolve() == out and not os.path.lexists(out), "不能重复创建工作树")
     # All edits must satisfy the original byte/size contract before Git is mutated.
     tree, target = prepare8.prepare(
-        root, out, plan["edits"], plan["tests"], selection=r["stamp"], create=create, engines=engines
+        root, out, plan["edits"], plan["tests"], selection=r["stamp"], create=create, engines=engines,
+        moves=plan.get("moves", []), deletes=plan.get("deletes", []), allowCreate=r.get("allowCreate", False),
+        allowMove=r.get("allowMove", False), allowDelete=r.get("allowDelete", False),
+        allowDocs=r.get("allowDocs", False),
     )
     path = out / "target.json"
     old = targets6.bind(path, folder.parent, target)

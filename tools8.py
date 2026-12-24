@@ -15,6 +15,7 @@ import editor8
 import create87
 import patch7
 import profile87
+import restructure87
 from job6 import read_file, sha
 from supervise4 import digest, unique_fields
 import workspace8
@@ -60,11 +61,6 @@ class Workspace:
             import takeover89
 
             takeover89.guard(s)
-        self.creation = (
-            set(c.get("selection86", {}).get("plan", {}).get("create", []))
-            if c.get("repository", {}).get("allowCreate")
-            else set()
-        )
         self.tests_locked = s.get("repair84", {}).get("stage") == "WORK"
         if self.expected is None:
             self.expected = (s.get("workingDraft") or s["draft"] or c["original"]).copy()
@@ -72,18 +68,23 @@ class Workspace:
         self.cfg, self.tree, self.files = workspace8.check_target(
             self.target, self.folder.parent, c["target"], self.expected
         )
+        self.creation = {p for p, v in self.cfg["files"].items() if v is None}
+        self.move_map = {m["from"]: m["to"] for m in self.cfg.get("moves", [])}
+        self.move_targets = set(self.move_map.values())
+        self.deletes = set(self.cfg.get("deletes", []))
         check(time.time() < watch85.cutoff(s), "inactive")
 
-    def call(self, tool, path=None, before=None, old=None, new=None, content=None):
+    def call(self, tool, path=None, before=None, old=None, new=None, content=None, to=None):
         with self.lock:
             try:
                 self.refresh()
                 self.count += 1
-                check(self.count <= 48, "tool budget")
+                check(self.count <= workspace8.tool_limit(self.cfg["files"]), "tool budget")
                 row = dict(tag=self.tag, tool=tool, at=time.time())
                 if tool == "list_sources":
                     reply = dict(
-                        files=sorted(self.files), editable=sorted(self.expected), tests=self.cfg["suite"]
+                        files=sorted(self.files), editable=sorted(self.expected), tests=self.cfg["suite"],
+                        moves=dict(self.move_map), deletes=sorted(self.deletes),
                     )
                 elif tool == "read_source":
                     text = self.files[path]
@@ -94,6 +95,7 @@ class Workspace:
                 elif tool == "create_source":
                     check(
                         path in self.creation
+                        and path not in self.move_targets
                         and path in self.expected
                         and self.expected[path] is None
                         and self.cfg["files"][path] is None
@@ -108,8 +110,19 @@ class Workspace:
                     check(
                         sum(len(v or "") for v in self.expected.values()) + len(content) <= 96000, "改动超限"
                     )
-                    check(self.seen and all(v in self.files for v in self.seen), "请先读取现有依据")
-                    after = create87.create_once(self.tree, self.creation, path, content)
+                    check(
+                        self.seen
+                        and all(v in self.files for v in self.seen if self.expected.get(v) is not None),
+                        "请先读取现有依据",
+                    )
+                    if self.cfg.get("allowMove") or self.cfg.get("allowDocs"):
+                        after = restructure87.create_once(
+                            self.tree, self.creation, path, content,
+                            allow_docs=bool(self.cfg.get("allowDocs")),
+                            allow_new_dirs=bool(self.cfg.get("allowMove")),
+                        )
+                    else:
+                        after = create87.create_once(self.tree, self.creation, path, content)
                     self.expected[path] = content
                     self.refresh()
                     row.update(path=path, before=None, after=after)
@@ -118,15 +131,61 @@ class Workspace:
                     check(
                         path in self.seen
                         and path in self.expected
+                        and self.expected[path] is not None
                         and not (self.tests_locked and profile87.is_test(path))
                         and sha(self.expected[path].encode()) == before,
                         "stale",
                     )
-                    after = editor8.replace_once(self.tree, self.expected, path, before, old, new)
+                    after = editor8.replace_once(
+                        self.tree, self.expected, path, before, old, new,
+                        allow_docs=bool(self.cfg.get("allowDocs")),
+                    )
                     self.expected[path] = self.expected[path].replace(old, new, 1)
                     self.refresh()
                     row.update(path=path, before=before, after=after)
                     reply = dict(path=path, sha=after)
+                elif tool == "move_source":
+                    check(
+                        path in self.move_map
+                        and path in self.seen
+                        and path in self.expected
+                        and self.expected[path] is not None
+                        and to == self.move_map[path]
+                        and to in self.expected
+                        and self.expected[to] is None
+                        and to not in self.files
+                        and not self.tests_locked
+                        and not profile87.is_test(path),
+                        "移动未授权或目标无效",
+                    )
+                    check(sha(self.expected[path].encode()) == before, "stale")
+                    after = restructure87.move_once(
+                        self.tree, self.expected, path, before, to,
+                        allow_new_dirs=bool(self.cfg.get("allowMove")),
+                    )
+                    body = self.expected[path]
+                    self.expected[path] = None
+                    self.expected[to] = body
+                    self.seen.add(to)
+                    self.refresh()
+                    row.update(path=path, before=before, to=to, after=after)
+                    reply = dict(path=to, sha=after)
+                elif tool == "delete_source":
+                    check(
+                        path in self.deletes
+                        and path in self.seen
+                        and path in self.expected
+                        and self.expected[path] is not None
+                        and not self.tests_locked
+                        and not profile87.is_test(path),
+                        "删除未授权或路径无效",
+                    )
+                    check(sha(self.expected[path].encode()) == before, "stale")
+                    restructure87.delete_once(self.tree, self.expected, path, before)
+                    self.expected[path] = None
+                    self.refresh()
+                    row.update(path=path, before=before, after=None)
+                    reply = dict(path=path, removed=True)
                 elif tool == "run_tests":
                     status = workspace8.run_fixed(self.cfg, self.files)
                     self.refresh()
@@ -170,6 +229,16 @@ def serve(folder, target, tag):
     def create_source(path: str, content: str) -> str:
         """Create one authorized new module without overwriting an existing file."""
         return repo.call("create_source", path, content=content)
+
+    @server.tool()
+    def move_source(path: str, before: str, to: str) -> str:
+        """Move or rename one authorized file to an authorized new path."""
+        return repo.call("move_source", path, before=before, to=to)
+
+    @server.tool()
+    def delete_source(path: str, before: str) -> str:
+        """Delete one explicitly authorized file."""
+        return repo.call("delete_source", path, before=before)
 
     @server.tool()
     def run_tests() -> str:

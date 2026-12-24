@@ -73,8 +73,11 @@ def guard_batch(s, batch):
         return
     for i, op in enumerate(batch):
         check(op["tool"] != "run_tests" or i == len(batch) - 1, "测试须是本批最后一项")
-        if op["tool"] == "replace_source" and s.get("repair84", {}).get("stage") == "WORK":
-            check(op["path"] not in protected_paths(s), "返工不得修改测试")
+        if s.get("repair84", {}).get("stage") == "WORK":
+            if op["tool"] in ("replace_source", "move_source", "delete_source"):
+                check(op["path"] not in protected_paths(s), "返工不得修改测试")
+            if op["tool"] == "move_source":
+                check(op["to"] not in protected_paths(s), "返工不得修改测试")
 
 
 def after_batch(s, rows):
@@ -265,7 +268,10 @@ def corrupted_batch(s, batch):
     check(
         not s.get("encoding84")
         and not s.get("repair84")
-        and not any(r["tool"] in ("replace_source", "create_source") for r in rows),
+        and not any(
+            r["tool"] in ("replace_source", "create_source", "move_source", "delete_source")
+            for r in rows
+        ),
         "已有写入或重复编码故障",
     )
     seen = {r["path"] for r in rows if r["tool"] == "read_source"}

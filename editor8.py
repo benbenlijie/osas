@@ -33,9 +33,12 @@ def _read(p):
     return s, data
 
 
-def replace_once(root, allowed, path, before, old, new):
+def replace_once(root, allowed, path, before, old, new, *, allow_docs=False):
     _check(root.is_absolute() and type(path) is str)
-    _check(re.fullmatch(r'(?:[A-Za-z_][A-Za-z0-9_-]*/){0,9}[A-Za-z_][A-Za-z0-9_.-]*\.(py|js)', path) and path in allowed)
+    code = r'(?:[A-Za-z_][A-Za-z0-9_-]*/){0,9}[A-Za-z_][A-Za-z0-9_.-]*\.(py|js)'
+    doc = r'(?:[A-Za-z_][A-Za-z0-9_]*/){0,9}[A-Za-z_][A-Za-z0-9_.-]*\.(md|txt)'
+    pattern = f'(?:{code}|{doc})' if allow_docs else code
+    _check(re.fullmatch(pattern, path) and path in allowed)
     _check(type(before) is str and type(old) is str and old)
     _check(type(new) is str and old != new)
     p = root / path

@@ -39,8 +39,9 @@ def batch_action(s, rows, at):
         # Another AC changed the common draft before a regression was discovered.
         history.append(start)
     snapshot = digest(s["workingDraft"])
-    edited = any(r["tool"] in ("replace_source","create_source") for r in rows)
-    dirty = any(r["tool"] in ("replace_source","create_source") for r in s["activeTools"])
+    writes = ("replace_source", "create_source", "move_source", "delete_source")
+    edited = any(r["tool"] in writes for r in rows)
+    dirty = any(r["tool"] in writes for r in s["activeTools"])
     stalls = run["stalls"].get(ac, 0)
     action = cycle85.decide(history, snapshot, edited, stalls, dirty)
     history.append(snapshot)
