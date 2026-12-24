@@ -280,6 +280,29 @@ def test_no_supervisor_correction_for_main_or_goal(tree, monkeypatch):  # noqa: 
     assert s["status"] == "RECONCILE" and not s.get("format84") and s["calls"] == 1
 
 
+def test_main_work_json_format_gets_one_correction(tree, monkeypatch):  # noqa: F811
+    m, _ = setup(tree, monkeypatch)
+    d = Scenario()
+    state = {"bad": True}
+
+    def malformed(*args, **kwargs):
+        text = args[4]
+        ctx = json.loads(text.splitlines()[1])
+        if ctx["supervisionPhase"] == "WORK" and not ctx.get("formatCorrection") and state["bad"]:
+            state["bad"] = False
+            uid = d.ids.setdefault("main", str(uuid.uuid4()))
+            tag = text.rsplit('"tag":"', 1)[1].split('"')[0]
+            d.calls.append(("WORK", uid, tag, ctx))
+            return uid, '{"tools":[{"tool":"read_source","path":"value.py"}]'
+        return d(*args, **kwargs)
+
+    s = drive(m, malformed)
+    assert s["status"] == "OWNER" and s["ticket"]["kind"] == "execute"
+    assert s["format84"]["phase"] == "WORK" and s["format84"]["kind"] == "json"
+    assert s["format84"]["correctedAt"] > s["format84"]["turn"]
+    assert s["calls"] == len(d.calls) == len(s["receipts"])
+
+
 def test_bad_plan_resubmission_needs_new_tag_and_same_session(tree, monkeypatch):  # noqa: F811
     m, _ = setup(tree, monkeypatch)
     d = Scenario()
