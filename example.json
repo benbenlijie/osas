@@ -1,0 +1,500 @@
+{
+  "sid": "11111111-1111-1111-1111-111111111111",
+  "mid": "22222222-2222-2222-2222-222222222222",
+  "seal": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "events": [
+    {
+      "id": "E0",
+      "at": 1609459200000,
+      "ref": "fixture/0",
+      "type": "tick"
+    },
+    {
+      "id": "E1",
+      "at": 1609459201000,
+      "ref": "fixture/1",
+      "type": "wake",
+      "turn": "a",
+      "source": "timer",
+      "actor": "11111111-1111-1111-1111-111111111111"
+    },
+    {
+      "id": "E2",
+      "at": 1609459202000,
+      "ref": "fixture/2",
+      "type": "end",
+      "actor": "11111111-1111-1111-1111-111111111111",
+      "turn": "a",
+      "authorized": true,
+      "paused": false,
+      "supervisorIdle": true,
+      "conflict": false,
+      "state": "idle",
+      "work": "L1",
+      "disposition": "EXECUTE"
+    },
+    {
+      "id": "E3",
+      "at": 1609459203000,
+      "ref": "fixture/3",
+      "type": "tick"
+    },
+    {
+      "id": "E4",
+      "at": 1609459204000,
+      "ref": "fixture/4",
+      "type": "wake",
+      "turn": "b",
+      "source": "timer",
+      "actor": "11111111-1111-1111-1111-111111111111"
+    },
+    {
+      "id": "E5",
+      "at": 1609459205000,
+      "ref": "fixture/5",
+      "type": "end",
+      "actor": "11111111-1111-1111-1111-111111111111",
+      "turn": "b",
+      "authorized": true,
+      "paused": false,
+      "supervisorIdle": true,
+      "conflict": false,
+      "state": "idle",
+      "work": "L1",
+      "disposition": "EXECUTE"
+    },
+    {
+      "id": "E6",
+      "at": 1609459206000,
+      "ref": "fixture/6",
+      "type": "tick"
+    },
+    {
+      "id": "E7",
+      "at": 1609459207000,
+      "ref": "fixture/7",
+      "type": "wake",
+      "turn": "6",
+      "source": "timer",
+      "actor": "11111111-1111-1111-1111-111111111111"
+    },
+    {
+      "id": "E8",
+      "at": 1609459208000,
+      "ref": "fixture/8",
+      "type": "end",
+      "actor": "11111111-1111-1111-1111-111111111111",
+      "turn": "6",
+      "authorized": true,
+      "paused": false,
+      "supervisorIdle": true,
+      "conflict": false,
+      "state": "busy",
+      "work": "L1",
+      "disposition": "EXECUTE"
+    },
+    {
+      "id": "E9",
+      "at": 1609459209000,
+      "ref": "fixture/9",
+      "type": "tick"
+    },
+    {
+      "id": "E10",
+      "at": 1609459210000,
+      "ref": "fixture/10",
+      "type": "wake",
+      "turn": "9",
+      "source": "timer",
+      "actor": "11111111-1111-1111-1111-111111111111"
+    },
+    {
+      "id": "E11",
+      "at": 1609459211000,
+      "ref": "fixture/11",
+      "type": "end",
+      "actor": "11111111-1111-1111-1111-111111111111",
+      "turn": "9",
+      "authorized": true,
+      "paused": false,
+      "supervisorIdle": true,
+      "conflict": true,
+      "state": "idle",
+      "work": "L1",
+      "disposition": "EXECUTE"
+    },
+    {
+      "id": "E12",
+      "at": 1609459212000,
+      "ref": "fixture/12",
+      "type": "tick"
+    },
+    {
+      "id": "E13",
+      "at": 1609459213000,
+      "ref": "fixture/13",
+      "type": "wake",
+      "turn": "12",
+      "source": "timer",
+      "actor": "11111111-1111-1111-1111-111111111111"
+    },
+    {
+      "id": "E14",
+      "at": 1609459214000,
+      "ref": "fixture/14",
+      "type": "end",
+      "actor": "11111111-1111-1111-1111-111111111111",
+      "turn": "12",
+      "authorized": false,
+      "paused": false,
+      "supervisorIdle": true,
+      "conflict": false,
+      "state": "idle",
+      "work": "L1",
+      "disposition": "EXECUTE"
+    },
+    {
+      "id": "E15",
+      "at": 1609459215000,
+      "ref": "fixture/15",
+      "type": "tick"
+    },
+    {
+      "id": "E16",
+      "at": 1609459216000,
+      "ref": "fixture/16",
+      "type": "wake",
+      "turn": "15",
+      "source": "timer",
+      "actor": "11111111-1111-1111-1111-111111111111"
+    },
+    {
+      "id": "E17",
+      "at": 1609459217000,
+      "ref": "fixture/17",
+      "type": "end",
+      "actor": "11111111-1111-1111-1111-111111111111",
+      "turn": "15",
+      "authorized": true,
+      "paused": true,
+      "supervisorIdle": true,
+      "conflict": false,
+      "state": "idle",
+      "work": "L1",
+      "disposition": "EXECUTE"
+    },
+    {
+      "id": "E18",
+      "at": 1609459218000,
+      "ref": "fixture/18",
+      "type": "tick"
+    },
+    {
+      "id": "E19",
+      "at": 1609459219000,
+      "ref": "fixture/19",
+      "type": "wake",
+      "turn": "18",
+      "source": "timer",
+      "actor": "11111111-1111-1111-1111-111111111111"
+    },
+    {
+      "id": "E20",
+      "at": 1609459220000,
+      "ref": "fixture/20",
+      "type": "end",
+      "actor": "11111111-1111-1111-1111-111111111111",
+      "turn": "18",
+      "authorized": true,
+      "paused": false,
+      "supervisorIdle": true,
+      "conflict": false,
+      "state": "idle",
+      "work": "done",
+      "disposition": "EXECUTE"
+    },
+    {
+      "id": "E21",
+      "at": 1609459221000,
+      "ref": "fixture/21",
+      "type": "tick"
+    },
+    {
+      "id": "E22",
+      "at": 1609459222000,
+      "ref": "fixture/22",
+      "type": "wake",
+      "turn": "21",
+      "source": "timer",
+      "actor": "11111111-1111-1111-1111-111111111111"
+    },
+    {
+      "id": "E23",
+      "at": 1609459223000,
+      "ref": "fixture/23",
+      "type": "end",
+      "actor": "11111111-1111-1111-1111-111111111111",
+      "turn": "21",
+      "authorized": true,
+      "paused": false,
+      "supervisorIdle": false,
+      "conflict": false,
+      "state": "idle",
+      "work": "L1",
+      "disposition": "EXECUTE"
+    },
+    {
+      "id": "E24",
+      "at": 1609459224000,
+      "ref": "fixture/24",
+      "type": "pause"
+    },
+    {
+      "id": "E25",
+      "at": 1609459225000,
+      "ref": "fixture/25",
+      "type": "resume"
+    },
+    {
+      "id": "E26",
+      "at": 1609459226000,
+      "ref": "fixture/26",
+      "type": "tick"
+    },
+    {
+      "id": "E27",
+      "at": 1609459227000,
+      "ref": "fixture/27",
+      "type": "wake",
+      "turn": "c",
+      "source": "timer",
+      "actor": "11111111-1111-1111-1111-111111111111"
+    },
+    {
+      "id": "E28",
+      "at": 1609459228000,
+      "ref": "fixture/28",
+      "type": "decision",
+      "d": "D-1",
+      "sha": "1111111111111111111111111111111111111111111111111111111111111111",
+      "actor": "11111111-1111-1111-1111-111111111111",
+      "target": "22222222-2222-2222-2222-222222222222",
+      "ac": "AC1"
+    },
+    {
+      "id": "E29",
+      "at": 1609459229000,
+      "ref": "fixture/29",
+      "type": "sent",
+      "d": "D-1",
+      "sha": "1111111111111111111111111111111111111111111111111111111111111111",
+      "actor": "11111111-1111-1111-1111-111111111111"
+    },
+    {
+      "id": "E30",
+      "at": 1609459230000,
+      "ref": "fixture/30",
+      "type": "end",
+      "actor": "11111111-1111-1111-1111-111111111111",
+      "turn": "c",
+      "authorized": true,
+      "paused": false,
+      "supervisorIdle": true,
+      "conflict": false,
+      "state": "idle",
+      "work": "L1",
+      "disposition": "EXECUTE"
+    },
+    {
+      "id": "E31",
+      "at": 1609459231000,
+      "ref": "fixture/31",
+      "type": "ack",
+      "d": "D-1",
+      "sha": "1111111111111111111111111111111111111111111111111111111111111111",
+      "actor": "22222222-2222-2222-2222-222222222222"
+    },
+    {
+      "id": "E32",
+      "at": 1609459232000,
+      "ref": "fixture/32",
+      "type": "result",
+      "d": "D-1",
+      "sha": "1111111111111111111111111111111111111111111111111111111111111111",
+      "actor": "22222222-2222-2222-2222-222222222222",
+      "resultSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "id": "E33",
+      "at": 1609459233000,
+      "ref": "fixture/33",
+      "type": "tick"
+    },
+    {
+      "id": "E34",
+      "at": 1609459234000,
+      "ref": "fixture/34",
+      "type": "wake",
+      "turn": "d",
+      "source": "timer",
+      "actor": "11111111-1111-1111-1111-111111111111"
+    },
+    {
+      "id": "E35",
+      "at": 1609459235000,
+      "ref": "fixture/35",
+      "type": "verified",
+      "d": "D-1",
+      "sha": "1111111111111111111111111111111111111111111111111111111111111111",
+      "actor": "11111111-1111-1111-1111-111111111111",
+      "resultSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "method": "independent read"
+    },
+    {
+      "id": "E36",
+      "at": 1609459236000,
+      "ref": "fixture/36",
+      "type": "decision",
+      "d": "D-2",
+      "sha": "2222222222222222222222222222222222222222222222222222222222222222",
+      "actor": "11111111-1111-1111-1111-111111111111",
+      "target": "22222222-2222-2222-2222-222222222222",
+      "ac": "AC1"
+    },
+    {
+      "id": "E37",
+      "at": 1609459237000,
+      "ref": "fixture/37",
+      "type": "sent",
+      "d": "D-2",
+      "sha": "2222222222222222222222222222222222222222222222222222222222222222",
+      "actor": "11111111-1111-1111-1111-111111111111"
+    },
+    {
+      "id": "E38",
+      "at": 1609459238000,
+      "ref": "fixture/38",
+      "type": "ack",
+      "d": "D-2",
+      "sha": "2222222222222222222222222222222222222222222222222222222222222222",
+      "actor": "22222222-2222-2222-2222-222222222222"
+    },
+    {
+      "id": "E39",
+      "at": 1609459239000,
+      "ref": "fixture/39",
+      "type": "end",
+      "actor": "11111111-1111-1111-1111-111111111111",
+      "turn": "d",
+      "authorized": true,
+      "paused": false,
+      "supervisorIdle": true,
+      "conflict": false,
+      "state": "idle",
+      "work": "L1",
+      "disposition": "EXECUTE"
+    },
+    {
+      "id": "E40",
+      "at": 1609459240000,
+      "ref": "fixture/40",
+      "type": "result",
+      "d": "D-2",
+      "sha": "2222222222222222222222222222222222222222222222222222222222222222",
+      "actor": "22222222-2222-2222-2222-222222222222",
+      "resultSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "id": "E41",
+      "at": 1609459241000,
+      "ref": "fixture/41",
+      "type": "tick"
+    },
+    {
+      "id": "E42",
+      "at": 1609459242000,
+      "ref": "fixture/42",
+      "type": "wake",
+      "turn": "e",
+      "source": "timer",
+      "actor": "11111111-1111-1111-1111-111111111111"
+    },
+    {
+      "id": "E43",
+      "at": 1609459243000,
+      "ref": "fixture/43",
+      "type": "verified",
+      "d": "D-2",
+      "sha": "2222222222222222222222222222222222222222222222222222222222222222",
+      "actor": "11111111-1111-1111-1111-111111111111",
+      "resultSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "method": "read"
+    },
+    {
+      "id": "E44",
+      "at": 1609459244000,
+      "ref": "fixture/44",
+      "type": "end",
+      "actor": "11111111-1111-1111-1111-111111111111",
+      "turn": "e",
+      "authorized": true,
+      "paused": false,
+      "supervisorIdle": true,
+      "conflict": false,
+      "state": "idle",
+      "work": "L2",
+      "disposition": "ESCALATE_OWNER",
+      "escalationReason": "AUTHORIZATION_REQUIRED",
+      "blocker": "permission",
+      "reopen": "owner approval"
+    },
+    {
+      "id": "E45",
+      "at": 1609459245000,
+      "ref": "fixture/45",
+      "type": "test",
+      "test": "replay",
+      "pass": true
+    },
+    {
+      "id": "E46",
+      "at": 1609459246000,
+      "ref": "fixture/46",
+      "type": "test",
+      "test": "pause",
+      "pass": true
+    },
+    {
+      "id": "E47",
+      "at": 1609459247000,
+      "ref": "fixture/47",
+      "type": "test",
+      "test": "conflict",
+      "pass": true
+    },
+    {
+      "id": "E48",
+      "at": 1609459248000,
+      "ref": "fixture/48",
+      "type": "test",
+      "test": "owner",
+      "pass": true
+    },
+    {
+      "id": "E49",
+      "at": 1609459249000,
+      "ref": "fixture/49",
+      "type": "test",
+      "test": "correction",
+      "pass": true
+    },
+    {
+      "id": "E50",
+      "at": 1609459250000,
+      "ref": "fixture/50",
+      "type": "test",
+      "test": "escalation",
+      "pass": true
+    }
+  ]
+}

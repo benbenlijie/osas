@@ -1,0 +1,139 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OSAS · 项目控制台</title><link rel="stylesheet" href="/style.css"><script defer src="/journey83.js"></script><script defer src="/memory82.js"></script><script defer src="/panel812.js"></script><script defer src="/app.js"></script></head>
+<body><header><div class="bar"><div class="logo"><svg width="33" height="33" viewBox="0 0 36 36" aria-hidden="true"><g stroke="#87e6cc" fill="none" stroke-width="2.6"><path d="M3 12 18 3 33 12 18 21Z"/><path d="m3 18 15 9 15-9M3 24l15 9 15-9"/></g></svg> OSAS</div><span class="alpha">3.2 / Alpha 8.15</span><div class="spacer"></div><span id="health">正在连接</span><button id="exit">退出服务</button></div></header>
+<main><div id="error" role="alert" hidden></div>
+<nav><button id="create" class="tab on">新建项目</button><button id="current" class="tab">运行看板</button><div class="spacer"></div><select aria-label="项目记录" id="history"><option>项目记录</option></select></nav>
+<details id="desk814"><summary>Agent 接入 · MCP　<span id="mcpState">默认关闭</span></summary>
+<p class="note">仅供可信的本机 Agent。开启后，同一系统账号的客户端可查看本版项目名称、状态、角色链接及 MCP 答复，并提交一条待审核需求。关闭会清除待办、撤销委托，不会中止已发出的请求。重开服务需重新启用。</p>
+<div class="line"><button id="toggleMcp" type="button" disabled>开启 MCP</button><button id="revokeMcp" hidden type="button">撤销委托</button><button type="button" id="manageMcp" hidden>委托当前项目的消息与暂停</button></div>
+<div id="mcpSetup" hidden><p id="mcpNote" role="status"></p>
+<div id="draft814" hidden><b>外部 Agent 提交的需求 · 尚未启动</b><pre id="draftText"></pre><button type="button" id="reject814">拒绝待办</button></div>
+<div id="delegateBox" hidden><p class="note">在下方新建项目面板选择目录或仅文本、填写两个模型，核对预算及授权。需求和验收条件由 MCP 提交，不使用下方名称、目标或材料。只允许严格监督，不能接管、合并、引用记忆或用预设。启动后允许 MCP 在原预算内向 Supervisor 提问、暂停和继续自己的暂停。</p>
+<label class="check" id="reusePermit814"><input id="reuse814" type="checkbox"><span>显式启用多次委托 <small>默认单次；仅文本或干净 Git 主仓，2–10 次、1–168 小时</small></span></label>
+<div id="reuseFields814" hidden><div class="pair"><label>使用次数 <small>2–10 次</small><input id="reuseUses814" type="number" min="2" max="10" step="1" value="2" inputmode="numeric"></label><label>有效期（小时） <small>1–168 小时</small><input id="reuseHours814" type="number" min="1" max="168" step="1" value="24" inputmode="numeric"></label></div><p class="note" id="reuseNote814" role="status"></p></div>
+<button type="button" id="grant814" class="primary">授权下一条任务 · 10 分钟内一次</button></div>
+</div></details>
+<details id="legacy812"><summary>核查旧版待处理项目</summary>
+<p class="note">只读检查默认目录中的一个待核查自动工作树。不导入、不恢复旧任务、不调用模型。</p>
+<div class="line"><select aria-label="旧版版本" id="previousVersion"><option>8.10</option><option>8.11</option><option>8.12</option><option>8.13</option><option>8.14</option></select><button type="button" id="previous812">只读核查旧项目</button></div><div id="oldReport" role="status"></div></details>
+<form id="setup"><div class="hero"><h1>从项目目标开始</h1><p>选一个本机仓库，描述要解决的问题。Supervisor 调查并拆解任务，Main 在独立工作树开发，你审核最终改动。</p></div>
+<div class="columns"><div class="stack"><section><h2><i>01</i> 项目需求 <button type="button" class="link" id="sample">填入示例</button></h2>
+<div id="pickRepo" hidden>
+<div class="line"><strong>已有代码仓库</strong><button type="button" id="browseRepo">选择项目目录</button></div>
+<p class="note" id="repoDefaults"></p>
+<label class="check"><input id="snapshot810" type="checkbox"><span>子项目源码快照 <small>适用于 Git 仓内的独立子目录，含未提交文件。只取顶层合规源码，不扫描子目录，不写父仓。</small></span></label>
+<div class="repoInput"><input id="repoPath" autocomplete="off" spellcheck="false" aria-label="本机仓库绝对路径" maxlength="4096" placeholder="或粘贴本机 Git 仓库绝对路径"><button type="button" id="scanRepo">检查目录</button></div>
+<p class="note" id="repoNote" role="status">仅选择本人管理的可信仓库。检查只读，不调用模型。支持 Python 和 JavaScript，测试环境按所选套件自检。</p>
+<p class="note" id="scope810" hidden></p>
+<details id="repoInfo" hidden><summary>本机扫描清单</summary><pre id="repoFiles"></pre></details>
+<label class="check" id="snapshotGrant" hidden><input type="checkbox" id="confirmSnapshot"><span>已核对真实目录和纳入、排除清单，允许从当前文件创建私有 Git 副本和工作树。仅导出相对子目录的补丁，不合并。</span></label></div>
+<label>操作对象<select name="target"><option value="">仅文本 · 不接入仓库或作业</option></select></label>
+<p class="note" id="targetHint">未选择目录时只处理文本。</p>
+<div id="targetSetup" hidden><div id="scope"></div><p class="note">操作票从签发起有效 10 分钟，不超过项目时限。等待审批期间不调用模型。</p><button id="trial" type="button" hidden>填入隔离验收任务</button>
+<label class="check"><input type="checkbox" name="paced">每项通过后，等下次定时三问再派下一项</label>
+<label class="check" id="treePermit" hidden><input type="checkbox" name="treeWrite"><span>授权 Main 直接编辑专属 Worktree 的白名单文件，并在断网沙箱内运行指定测试。无需逐次批准修改，不提交或合并。</span></label>
+<label class="check"><input type="checkbox" name="share"><span id="shareText"></span></label></div>
+<details id="notebook"><summary>项目记忆 · <span id="bookLabel">本次不使用</span></summary>
+<p class="note">选择同一份档案，Supervisor 会核对历次确认的偏好、项目事实、已决问题和待办。按档案 ID 区分同名项目，不读取其他聊天。档案不携带授权或验收结果。</p>
+<label>项目档案<select id="book"><option value="">不使用记忆</option></select></label>
+<div class="line bookActions"><button type="button" id="newBook">新建档案</button><button type="button" id="reloadBook">刷新档案</button></div>
+<div id="selectedBook" hidden>
+<label class="check"><input id="globalOpt" type="checkbox">本次也使用我明确设置的通用偏好（同键以项目为准）</label>
+<div id="bookList"></div>
+<div id="trailBox"><label class="check"><input id="traceOpt" type="checkbox"><span>启用项目脉络与开工四问</span></label>
+<p class="note">自动更新本档案最近 12 次参与记录。允许本机保存目标、验收条件、进度、问题键与文件关系，并向本次引擎分享所列历史摘要。不带入旧授权。纠偏归纳需另选。</p>
+<div id="trailPreview" hidden><div class="line"><strong id="trailCount"></strong><button class="link" id="refreshTrail" type="button">刷新脉络</button></div>
+<div id="continueBox" hidden><label>接续起点<select id="priorJob"></select></label><button id="continueJob" class="primary" type="button">继续这个项目</button></div>
+<p id="continueNote" class="note" role="status"></p>
+<details id="trailDetail"><summary>历史任务、依赖和关联依据</summary><div id="trailList"></div></details>
+<div id="habitBox" hidden><h3>反复提到的偏好 · 仅本地候选</h3><div id="habitList"></div></div>
+<label class="check"><input id="traceShare" type="checkbox">确认上述项目脉络的保存和本轮分享范围</label></div></div>
+<details id="editPanel"><summary id="editLabel">添加记忆</summary>
+<div class="pair"><label>范围<select id="memScope"><option value="project">仅此项目</option><option value="global">通用偏好</option></select></label><label>类别<select id="memKind"><option value="preference">工作偏好</option><option value="fact">项目事实</option><option value="decision">已决问题</option><option value="open">待办</option></select></label></div>
+<label>主题键 <small>小写英文开头，可含数字和连字符</small><input id="memKey" maxlength="48" placeholder="例如 report-style"></label>
+<label>内容<textarea id="memText" maxlength="400" rows="2" placeholder="例如：先写结论，再写依据和未验证项。"></textarea></label>
+<label>依据或出处<input id="memSource" maxlength="160" placeholder="例如：产品评审纪要第 3 项"></label>
+<p class="note">每个范围最多 12 条。已决问题会锁定同名任务键。不要存入密钥、授权、预算、审批或个人敏感信息。</p>
+<div class="line bookActions"><button type="button" id="saveNote" class="primary">确认保存</button><button type="button" id="cancelNote">取消</button></div>
+</details>
+<label class="check"><input id="memoryConsent" type="checkbox">我已核对本次记忆和出处，允许交给所选引擎使用。新建议须经我另行确认。</label>
+</div><p id="memStatus" role="status" class="note"></p></details>
+<label>项目名称 <small id="autoName" hidden>可留空，使用仓库名</small><input name="name" maxlength="80" required placeholder="例如：产品上线检查清单"></label>
+<label>根本目标<textarea id="goal" name="goal" maxlength="512" rows="3" required placeholder="描述你希望谁拿到什么成果、用它解决什么问题。"></textarea></label>
+<label>验收条件 <small><span id="criteriaHint">每行一项，最多 10 项</span></small><textarea name="criteria" required rows="4" maxlength="3000" placeholder="包含准备、上线、回滚三个阶段&#10;每一项都给出责任角色和验证办法"></textarea></label>
+<label class="check"><input name="strict" type="checkbox" checked><span>严格监督 · 先取证，后派单，交付前再核对根目标</span></label>
+<details id="historyDetails"><summary>历史方案与监督范围（可选）</summary>
+<p class="note">同一适用范围的历史证据、必做与后置事项。只使用你提供的记录，不自动读取其他会话。标为 verified 表示你已核实；rank 越大越新。</p>
+<label>监督资料 JSON <textarea name="historyPack" rows="4" maxlength="20000" placeholder='{"records":[{"id":"v2","rank":2,"status":"verified","text":"已核验的历史方案和依据"}]}'></textarea></label></details>
+<label>参考材料 <small>可选 · 仅提交你有权分享的内容</small><textarea name="source" rows="4" maxlength="20000" placeholder="粘贴资料、需求原文、代码片段或表格，最多 20,000 字符。"></textarea></label>
+<p class="note">需求中的路径和命令仅当作文字。操作项目按验收条件逐项推进，建议按实施顺序填写。</p></section>
+<section><h2><i>02</i> 角色与引擎</h2><div id="adoption" hidden>
+<label class="check"><input type="checkbox" id="adoptMode"><span>接管已有 Supervisor <small>保留原 Codex 对话，另建 Main</small></span></label>
+<div id="adoptPick" hidden>
+<label>本机 Codex 对话链接或 ID<input autocomplete="off" id="thread89" maxlength="64" placeholder="codex://threads/… 或 UUID"></label>
+<button class="link" type="button" id="inspect89">只读检查会话</button>
+<button class="link" type="button" id="wait810" hidden>等候写入端释放</button>
+<p class="note" id="info89" role="status"></p>
+<label class="check" id="handoffGrant" hidden><input type="checkbox" id="privateHandoff"><span>允许将同一条 Supervisor 对话切换至 OSAS 私有空目录，以受限只读模式继续。Codex 会记住新工作目录，结束接管不会自动还原。原权限不继承。</span></label>
+<p class="note">开始后会向原对话持续追加结构化消息，无法撤回。请先确认历史可分享且无敏感内容，关闭其他写入端。</p>
+<label class="check"><input type="checkbox" id="confirm89"><span>我已核对原会话、目录与模型，允许继续使用该对话上下文并追加消息，相关内容可能进入向 Main 的派单。旧授权与批准不继承。</span></label>
+</div></div><div class="pair" id="providers"></div><p id="availability" class="note"></p></section></div>
+<aside class="stack"><section><h2><i>03</i> 授权和预算</h2>
+<label>派发权限<select name="authority"><option value="confirm">每次派单先征求我同意</option><option value="auto">自动派单，遇到阻塞再问我</option></select></label>
+<label id="createPermit" class="check" hidden><input name="allowCreate" type="checkbox"><span>允许新建实现文件 <small>默认关闭 · 最多 4 份，计入文件上限；仅限已有目录，不能覆盖或新建测试</small></span></label>
+<label id="mergePermit" class="check" hidden><input name="allowMerge" type="checkbox"><span>审核后提供本地合并选项 <small>默认仅导出；合并需另行确认，写入原分支，不推送</small></span></label>
+<label id="limit86" hidden>最多允许修改和新建的文件总数 <small>1–100 份，原文及候选各合计 ≤96,000 字符</small><input type="number" id="fileLimit" min="1" max="100" value="4" required></label>
+<div id="patchOptions" hidden>
+<div id="permit85" hidden><label class="check"><input name="continuous" type="checkbox"><span>长期自主推进 <small>需 Worktree 自动派单</small></span></label>
+<p class="note">只推进原目标，不等时长耗尽。每个通过复测的分项交接点可自动续接一次，可能计费。技术阻塞时可补查源码。不重发未确认请求，不自动批准。</p></div>
+<label class="check" id="permit84" hidden><input name="autoRecover" type="checkbox"><span>自主故障诊断与恢复 <small>仅限独立工作树、自动派单</small></span></label>
+<p class="note" id="help84" hidden>允许在原预算内要求监督者重答格式错误一次、拦截损坏文本一次、独立复现用例失败并组织一次返工（长期模式按验收项分别计次）。仅传失败文件、行号和异常类别，不传原始日志。不会自动批准导出。</p>
+<label class="check"><input name="autoRework" type="checkbox"><span>明确偏离时自动退回一次 <small>需自动派单，使用剩余请求</small></span></label>
+<label class="check"><input name="isolatedTests" type="checkbox"><span>授权每次交稿后在本机沙箱运行候选 unittest</span></label>
+<p class="note" id="testHint"></p></div>
+<label>额外限制 <small>交给 Agent 的约束</small><textarea name="limits" maxlength="1000" rows="3" placeholder="例如：不假设未给出的成本或日期。"></textarea></label>
+<div class="pair"><label>请求上限（次）<input type="number" required min="5" name="maxCalls"></label><label>项目时限（分钟）<input type="number" required min="1" name="minutes"></label></div>
+<p class="note" id="nightHint" hidden></p>
+<label>单次 Agent 请求时限（分钟）<input name="requestMinutes" type="number" required value="30" min="1" max="1440" step="1" aria-describedby="requestHint"></label>
+<p class="note" id="requestHint">默认 30 分钟，含本轮工作树工具。满 5 分钟在看板提醒，不中断。单次或项目时限先到即停，不自动重发。</p>
+<label>目标三问间隔（分钟）<input type="number" min="1" max="60" name="interval" required></label>
+<p class="note">首次先问，到期后在下一个安全步骤复查。含初始化、复核和三问；暂停和等候决策也计时。每次 CLI 请求可能涉及多次模型调用，不是金额上限。</p>
+<label class="check"><input type="checkbox" name="desktop">需要决策时发送本机桌面通知</label><button type="button" id="probe" class="link" disabled>测试桌面通知</button><small id="desktopNote" role="status"></small></section>
+<section class="consent"><h2>启动确认</h2><p id="summary"></p><div id="preflight810" role="status" aria-live="polite"><strong>启动前还需要</strong><ul id="gaps810"></ul></div><label class="check"><input type="checkbox" required name="consent"><span><span id="authorize89">我允许创建两条真实会话，</span>将需求、材料、交付稿及我的回复交给所选引擎处理，接受可能产生的费用，且已核查本机 CLI 配置。</span></label><button class="primary wide" id="start" aria-describedby="preflight810" disabled>启动项目 <span>→</span></button><p class="note">不要提供凭据。使用已登录的可信 CLI。工具与只读限制不等同于独立安全沙箱。</p></section></aside></div></form>
+<div id="dashboard" hidden><div class="hero"><div class="line"><h1 id="title"></h1><strong id="badge"></strong></div><p id="target"></p></div>
+<section id="request813" hidden>
+<div class="line"><h2 id="requestTitle"></h2><strong id="requestState"></strong></div>
+<p id="requestTime"></p><p class="note" id="requestActivity"></p>
+<p id="longRequestHint" role="status" hidden>本次请求已达 5 分钟，仍在等待。无需重发；到期未确认将转人工核查。</p></section>
+<section id="investigate812" hidden><div class="line"><h2>人工核查向导</h2><button type="button" id="inspect812">只读核查现场</button></div>
+<p class="note">检查本地回执、工作树和通道占用，不发送模型请求、不解锁、不重发。结果不是执行或恢复授权。</p><div id="findings812" role="status"></div></section>
+<section id="chat812"><h2>给 Supervisor 发消息</h2><p class="note">补充背景或询问进展，答复不代替派单、验收或授权。不要发送凭据。需改变目标时请另立项目。</p>
+<label for="owner812">你的消息</label><textarea id="owner812" maxlength="1200" rows="2" placeholder="例如：目前验证了什么？下一步有什么风险？"></textarea>
+<div class="line"><small role="status" id="inboxStatus"></small><button type="button" id="send812" class="primary" disabled>发送给 Supervisor</button></div>
+<div id="messages812" aria-live="polite"></div></section>
+<section id="adoptPanel" hidden><div class="line"><h2>原 Supervisor · 接管与校准</h2><strong id="state89"></strong></div>
+<p id="origin89" class="note"></p><p id="monitor89" class="note"></p><div id="report89"></div>
+<p class="note">管理期间请在本页反馈，不要在原会话并发发言。暂停不会解除绑定；结束项目停止管理，不删除或还原对话。</p></section>
+<section id="repoPanel" hidden><div class="line"><h2>项目工作区</h2><strong id="repoState"></strong></div><p id="repoSummary"></p><div id="repoPlan"></div></section>
+<section id="runPanel" hidden>
+<div class="line"><h2>长期自主推进</h2><strong id="runHealth"></strong></div>
+<p id="runAction"></p><div id="runRoute"></div><p class="note" id="runStats"></p>
+<p class="note" id="activity88"></p><p class="note" id="proof88"></p>
+<details><summary>逐项交接记录</summary><div id="runLog"></div></details></section>
+<section id="journey" hidden><div class="line"><h2>开工前 · Supervisor 四问</h2><strong id="journeyCount"></strong></div>
+<p class="note" id="journeyHint"></p><div id="briefGrid"></div>
+<details><summary>项目脉络 · 进度、关联与技术架构</summary><div id="journeyList"></div></details></section>
+<section id="oversight" hidden><div class="line"><h2>监督与交付缺口</h2><strong id="coverage"></strong></div><p id="baseline"></p><div id="path81"></div><details><summary>来源、复用依据与派单记录</summary><div id="trace81"></div></details></section>
+<section id="recap" hidden><div class="line"><h2>Supervisor 的项目记忆</h2><strong id="recapCount"></strong></div>
+<p id="recapTitle" class="note"></p><details id="recallDetails"><summary>查看本轮记忆、出处与使用理由</summary><div id="recallList"></div></details>
+<div id="suggestions" hidden><h3>建议记住 · 尚未自动保存</h3><p class="note">先核实摘要和原文。保存只影响后续任务，不是验收或授权。已有同键请在新建项目时打开原档案纠正。</p><div id="proposals"></div></div></section>
+<div id="actionBox" hidden><h2 id="actionTitle"></h2><div id="question"></div><div id="recovery" hidden>
+<label for="messageSha">核对原线程、请求和完整回复后，填写独立计算的消息 SHA-256</label>
+<input id="messageSha" maxlength="64" spellcheck="false" autocomplete="off" placeholder="64 位小写十六进制；不要粘贴消息正文">
+<button id="recover" type="button">离线重验并暂停</button>
+<small>只重验已保存的这条回复。不重发、不批准，继续前须重新核对目标。</small></div>
+<div id="approval" hidden><div id="approvalClock" class="line"><strong id="remaining"></strong><span id="expiry"></span></div><div id="assessment" hidden></div><div id="patchSummary" hidden></div><pre id="preview"></pre><p class="note" id="proposal"></p></div><small id="alertStatus"></small><textarea id="answer" maxlength="1200" rows="3" placeholder="补充事实、指出要修改的内容；不能扩大权限或预算。"></textarea><label class="check" id="learnBox" hidden><input id="learnFeedback" type="checkbox">允许本机从本条纠偏提取偏好片段，跨任务重复后再建议。不要提供秘密。</label><div class="line"><button id="approve" class="primary">批准本次派单</button><button id="execute" class="primary" hidden>批准本次操作</button><button id="recheck" hidden>重新核对目标（1 次请求）</button><button id="merge86" hidden>提交并快进合并到本地</button><button id="accept" class="primary">确认交付</button><button id="feedback">提交意见并继续</button></div></div>
+<section id="repairPanel" hidden><div class="line"><h2>故障诊断与恢复</h2><strong id="repairState"></strong></div><div id="repairDetails"></div><p class="note">修复需要新改动、主控测试、控制器独立复测及监督复核。通过不代表已批准导出。</p></section>
+<div id="testBanner" role="status" hidden></div>
+<div class="columns"><div class="stack"><section><div class="line"><h2 id="draftTitle">交付稿</h2><div class="spacer"></div><button id="download">下载 Markdown</button></div><select id="fileSelect" aria-label="查看候选文件" hidden></select><pre id="draft"></pre></section><section><h2>逐项复核</h2><div id="review"></div></section><section><h2>项目动态</h2><div id="events"></div></section></div>
+<aside class="stack"><section id="evidence" hidden><h2>操作回执</h2><div id="result"></div></section><section><h2>运行状态</h2><div id="stats"></div><div class="line controls"><button id="pause">暂停</button><button id="resume">继续</button><button id="stop" class="danger">结束项目</button></div></section><section><h2>目标三问</h2><div id="goalCheck"></div></section><section><h2>授权与限制</h2><div id="policy"></div></section></aside></div></div>
+<footer>OSAS · 本机单用户模式　 /　单次操作授权　 /　不会自行扩大权限</footer></main></body></html>

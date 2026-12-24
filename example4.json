@@ -1,0 +1,36 @@
+{
+  "schema": "osas/3",
+  "project": {
+    "name": "OSAS 数字账本演练",
+    "version": "alpha4-demo-1",
+    "goal": "逐项复算 AC 中的合成数字，结果经监督复核后结束。",
+    "ac": "SUM 12 -3 7\nCOUNT 9 9 1 2\nMAX -9 -4 -1",
+    "source": "仅本卡 AC 内的合成整数，不读外部业务数据。",
+    "slice": "AC01 合计，由程序和监督者分别复算。",
+    "exclude": "不执行命令，不发布，不启用后台调度。",
+    "sup": "Supervisor",
+    "main": "Main",
+    "human": "Owner",
+    "ops": "仅限 OSAS Alpha 4 隔离数字复算；真实双会话握手及后续试验须分别确认，不授权业务或后台调度。",
+    "sub": "no",
+    "mode": "standard",
+    "access": "read",
+    "allow": "",
+    "budget": "maxCalls=12",
+    "channel": "本地 status4 查阅；ack4 仅登记已阅。",
+    "light": "1",
+    "deep": "5"
+  },
+  "runtime": {
+    "sid": "",
+    "mid": "",
+    "cid": "",
+    "scope": "",
+    "progress": "",
+    "next": "",
+    "seen": "",
+    "health": ""
+  },
+  "seal": "ed23c1a8091b04638d4ccb48d6e60fc7088fb4a2d2be399e74a6fb0cda35c186",
+  "prior": ""
+}
