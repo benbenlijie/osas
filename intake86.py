@@ -164,7 +164,7 @@ def prompt(s, tag):
     if r.get("allowDocs"):
         instructions += (
             " Owner 允许编辑或移动 Markdown/TXT 文档：docEditable 中的路径可加入 edits 或 moves；"
-            "文档的 quotes 仍须逐字引用已查原文。"
+            "文档的 quotes 仍须逐字引用已查原文；后续 replace_source 的 old 遇到重复链接或短语时必须有唯一下下文。"
         )
     if r.get("allowMove"):
         instructions += (

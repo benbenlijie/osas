@@ -268,6 +268,7 @@ def prompt(s, phase, tag, *, available=None):
             '每批1至8个工具。每个文件尽量一次替换，多个文件可同批。最后一次编辑后必须运行 run_tests。收到真实结果且确实修改后再回 {"worked":true} 交给监督复核。'
             "你已在专属 Git worktree。先 read_source 读取每个相关文件，取 sha；"
             "用 replace_source(path,before=最新sha,old=精确唯一原文,new=替换内容) 真正写入授权文件，"
+            "若同一链接或短语在文档中出现多次，old 必须包含足够的唯一下下文，不能只传裸链接；"
             "保留已有功能、测试和断言。每次修改后使用新 sha。最终必须调用 run_tests()。测试入口不得删除或跳过，不得伪造结果。"
             '列清单可用 {"tool":"list_sources"}。测试基于当前工作树所有源码的只读副本，私有可写 /tmp。不可执行其他命令。'
             '不要回传文件内容、diff、解释或进度，结束只回 JSON {"worked":true}。工具错误则停止说明阻塞。'
