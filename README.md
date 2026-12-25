@@ -6,7 +6,7 @@ OSAS 是一个运行在 Linux 本机的开源项目。它不替代模型，而�
 
 **当前版本：** `3.2.0-alpha.8.15` · **许可证：** [MIT](LICENSE)
 
-**文档：** [MCP 接入](docs/MCP.md) · [操作指南](docs/OPERATIONS.md) · [协议与证据边界](docs/PROTOCOL.md)
+**文档：** [MCP 接入](docs/MCP.md) · [操作指南](docs/OPERATIONS.md) · [协议与证据边界](docs/PROTOCOL.md) · [路线图](docs/ROADMAP.md) · [Phase 1 Benchmark](docs/BENCHMARK_PHASE1.md)
 
 ## 项目简介
 
@@ -111,6 +111,8 @@ python3 -B -m pytest -q -p no:cacheprovider \
 - [MCP.md](docs/MCP.md)：外部 Agent 接入、12 个工具、事件监控、复用委托、隔离非交互写入复验
 - [OPERATIONS.md](docs/OPERATIONS.md)：日常操作、预算、审批、接管、故障恢复、工作树和排查
 - [PROTOCOL.md](docs/PROTOCOL.md)：状态机、证据边界、校验规则和历史兼容协议
+- [ROADMAP.md](docs/ROADMAP.md)：下一阶段路线图、六个改进方向、阶段门禁与核心指标
+- [BENCHMARK_PHASE1.md](docs/BENCHMARK_PHASE1.md)：Phase 1「证明有效」Benchmark 设计草案（指标口径、故障注入、消融实验）
 - [LICENSE](LICENSE)：MIT 开源许可证
 
 欢迎提交 Issue 和 Pull Request。报告问题时请提供脱敏后的版本、命令、预期结果和实际结果，不要粘贴真实项目数据、密钥、私有会话或状态目录。
