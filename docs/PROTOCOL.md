@@ -2,11 +2,11 @@
 
 `launch.py` 使用独立 `osas815` 状态（版本字段 `"8.15"`），拒绝旧项目记录。文本模式继承下节的 Alpha 5 协议。新增能力的具体格式见 [操作与验收指南](OPERATIONS.md)。
 
-### 动态命令工具核心（独立模块，尚未接入主流程）
+### 动态命令（自动工作区）
 
-- `commandgate.py` 定义 Owner 逐次批准的动态命令工具协议与权限模型，当前只作为可单测核心模块，不改变 `project5.py`/`tools8.py` 的默认行为，也不允许模型直接执行命令。
-- 默认策略禁用；策略字段（`enabled/max_seconds/max_output/max_calls/network`）冻结并带摘要。调用校验只允许 `role=main`、`phase=WORK`、预算内、仅含 `tool/argv` 与可选 `cwd/seconds` 的结构化参数，`argv` 不经过 shell，返回请求摘要。
-- 审批票绑定 job、策略摘要、快照摘要、请求摘要和有效期（≤600 秒），单次使用；任何字段、摘要、请求或快照变化、过期、复用均拒绝。执行前先校验审批，再把快照物化到临时只读副本，用 bubblewrap 隔离运行（`network=True` 时显式共享网络，默认断网），设置只读源码、最小环境、资源限制、超时与输出上限；回执带摘要绑定并标明 `finished/failed/timeout/unavailable`、截断和超时状态。真实接入仍需另行增加控制台审批票、Main 工具协议字段和项目权限冻结入口。
+- 仅自动工作区可通过表单 `allowCommands` 显式授权动态命令；冻结 `commandPolicy` 字段 `enabled/max_seconds/max_output/max_calls/network`（默认禁用、断网、超时 30 秒、5 次、输出 8192 字节，范围分别为 1–120 秒、1–50 次、256–65536 字节）。策略随项目配置摘要冻结并进入委托投影；非自动工作区拒绝相关字段。
+- Main 在 WORK 阶段可提交结构化工具 `run_command`（`argv` 列表，可选相对 `cwd` 与整数 `seconds`），但必须单独成批，不能与其他工具混合，且不能经 shell 解析；仅 Main/WORK 且预算内可请求。`workspace8.verify_chain` 只校验命令记录字段，不把命令视为文件修改，最终仍要求实际编辑和最后一次编辑后的 `run_tests`。
+- 命令请求会暂停到 OWNER 审批票（kind=`command`），包含完整 argv、cwd、超时与网络策略，票据绑定策略/快照/请求摘要并在 10 分钟或项目截止前有效。Owner 在控制台点「批准并执行命令」（`/api/control` `action=command`）或「拒绝命令」（`action=deny`）。`commandgate.py` 负责策略、摘要、单次审批与 bubblewrap 只读快照隔离执行；`commandflow.py` 负责冻结请求、执行前写入持久 `commandClaim`（先保存再由控制器执行，异常/重启后阻止同一票重放）、回执核验、预算与工具回执记录。拒绝不执行、不计预算；批准后命令执行结果（stdout/stderr、退出码、超时、截断、摘要）通过 `toolResults` 返回 Main，命令无法修改工作树，源码仍只能通过文件工具修改。未知回执或执行异常转人工核查，不自动重试。
 
 ### 8.15 外部 Agent 接入
 

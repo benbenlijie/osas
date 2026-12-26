@@ -34,6 +34,7 @@ FIELDS = {
     "move_source": {"path", "before", "to"},
     "delete_source": {"path", "before"},
     "run_tests": set(),
+    "run_command": {"argv", "cwd", "seconds"},
 }
 
 
@@ -49,11 +50,26 @@ def decode(reply, tag):
         "工具请求格式无效",
     )
     for call in obj["tools"]:
+        check(type(call) is dict and type(call.get("tool")) is str, "未授权工具或字段")
+        op = call["tool"]
+        if op == "run_command":
+            argv = call.get("argv")
+            cwd = call.get("cwd", "")
+            check(
+                len(obj["tools"]) == 1
+                and set(call) <= {"tool"} | FIELDS[op]
+                and type(argv) is list
+                and 1 <= len(argv) <= 64
+                and all(type(arg) is str and "\0" not in arg for arg in argv)
+                and type(cwd) is str and "\0" not in cwd
+                and ("seconds" not in call or type(call["seconds"]) is int),
+                "命令请求格式无效或未单独成批",
+            )
+            continue
         check(
-            type(call) is dict
-            and all(type(v) is str for v in call.values())
-            and call.get("tool") in FIELDS
-            and set(call) == {"tool"} | FIELDS[call["tool"]],
+            op in FIELDS
+            and set(call) == {"tool"} | FIELDS[op]
+            and all(type(v) is str for v in call.values()),
             "未授权工具或字段",
         )
     return obj["tools"]
@@ -86,7 +102,7 @@ async def run_tools(tree, folder, target, tag, batch):
         for call in batch:
             op = call["tool"]
             result = await client.call_tool(
-                op, {k: call[k] for k in FIELDS[op]}, read_timeout_seconds=timedelta(seconds=35)
+                op, {k: call[k] for k in FIELDS[op] if k in call}, read_timeout_seconds=timedelta(seconds=35)
             )
             check(not result.isError and len(result.content) == 1, "MCP 调用失败")
             resp = json.loads(result.content[0].text, object_pairs_hook=unique_fields)

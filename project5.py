@@ -22,6 +22,8 @@ import intake86
 import repository86
 import subproject810
 import binding71
+import commandflow
+import commandgate
 import continuity85
 import runway85
 import drift71
@@ -253,6 +255,12 @@ def prompt(s, phase, tag, *, available=None):
         context["controllerTools"] = (
             "已完成工作树和测试隔离环境自检。CLI 始终只读；实际操作只由独立 OSAS 控制器执行，不需要 CLI 内置工具或可写权限。WORK 只需提交带 tag 的 JSON tools 数组，控制器执行后在下一轮返回结果。"
         )
+        policy = c.get("commandPolicy")
+        if policy:
+            context["commandPolicy"] = {
+                k: policy[k]
+                for k in ("enabled", "max_seconds", "max_output", "max_calls", "network")
+            }
         instructions["READY"] = (
             '仅确认 Main Agent 角色，当前轮不操作文件。下一步先接单，WORK 才可发 JSON 工具请求。只回 JSON {"ready":true}。'
         )
@@ -271,7 +279,18 @@ def prompt(s, phase, tag, *, available=None):
             "用 replace_source(path,before=最新sha,old=精确唯一原文,new=替换内容) 真正写入授权文件，"
             "若同一链接或短语在文档中出现多次，old 必须包含足够的唯一下下文，不能只传裸链接；"
             "保留已有功能、测试和断言。每次修改后使用新 sha。最终必须调用 run_tests()。测试入口不得删除或跳过，不得伪造结果。"
-            '列清单可用 {"tool":"list_sources"}。测试基于当前工作树所有源码的只读副本，私有可写 /tmp。不可执行其他命令。'
+            '列清单可用 {"tool":"list_sources"}。测试基于当前工作树所有源码的只读副本，私有可写 /tmp。'
+        )
+        if c.get("commandPolicy", {}).get("enabled"):
+            instructions["WORK"] += (
+                "动态命令已授权但须逐次 Owner 批准：如需运行命令，必须单独提交一批 "
+                '{"tools":[{"tool":"run_command","argv":["程序","参数"],"cwd":"可选相对目录","seconds":可选整数}]}；'
+                "run_command 必须单独成批，不能与其他工具同批；命令在只读快照沙箱中执行，默认网络受限，"
+                "不会修改工作树，批准、拒绝、超时或失败都在 toolResults 返回。文件仍只能通过上述文件工具修改。"
+            )
+        else:
+            instructions["WORK"] += " 不可执行其他命令。"
+        instructions["WORK"] += (
             '不要回传文件内容、diff、解释或进度，结束只回 JSON {"worked":true}。工具错误则停止说明阻塞。'
         )
         instructions["REVIEW"] += (
@@ -988,6 +1007,13 @@ class Manager:
             return self.library.request(data)
 
     def configure_existing(self, c, form):
+        check(
+            not form.get("allowCommands")
+            and not any(
+                k in form for k in ("commandSeconds", "commandCalls", "commandOutput", "commandNetwork")
+            ),
+            "动态命令仅限自动工作区",
+        )
         for key in ("autoRework", "isolatedTests"):
             check(type(form.get(key, False)) is bool, "附加授权设置无效")
             if form.get(key):
@@ -1321,10 +1347,60 @@ class Manager:
                 self.save(s)
             return self.view()
 
+    def control_command(self, job, action, ticket):
+        with self.lock:
+            check(not self.broken and not self.shutdown.is_set() and job and job == self.active, "项目不匹配")
+            s = self.projects[job]
+            t = s.get("ticket")
+            check(
+                s["status"] == "OWNER"
+                and s["phase"] == "WORK"
+                and t
+                and t.get("kind") == "command"
+                and t.get("id") == ticket
+                and not s.get("pending")
+                and not s.get("result"),
+                "命令审批已过期或内容不匹配",
+            )
+            if not self.verify_supervisor(s):
+                return self.view()
+            files = draft = None
+            if action == "command":
+                c = s["config"]
+                draft = s.get("workingDraft") or s["draft"] or c["original"]
+                try:
+                    _, _, files = workspace8.check_target(
+                        self.target_for(s), self.root, c["target"], draft
+                    )
+                    snapshot_sha = commandgate.snapshot_digest(files)
+                except Exception:
+                    reconcile(s, "命令执行前工作树、预设或基线发生变化，请核查现场；不会执行或重试。")
+                    self.save(s)
+                    return self.view()
+                pending = s.get("commandPending") or {}
+                if snapshot_sha != pending.get("snapshotSha"):
+                    reconcile(s, "命令快照与请求时不一致，请核查现场；不会执行或重试。")
+                    self.save(s)
+                    return self.view()
+            try:
+                commandflow.control(s, action, ticket, files, now=time.time(), commit=self.save)
+            except ValueError:
+                raise
+            except Exception:
+                reconcile(s, "命令执行回执未确认，请核查现场；不会自动重试。")
+                self.save(s)
+                return self.view()
+            if action == "command":
+                s.setdefault("workingDraft", draft)
+            self.save(s)
+            return self.view()
+
     def control(self, job, action, ticket="", answer="", *, learn=False):
         check(type(learn) is bool and (not learn or action == "feedback"), "只能记录明确选择的反馈")
         if action in ("execute", "recheck"):
             return self.execute(job, ticket, answer, recheck=action == "recheck")
+        if action in ("command", "deny"):
+            return self.control_command(job, action, ticket)
         with self.lock:
             check(not self.broken and not self.shutdown.is_set() and job and job == self.active, "项目不匹配")
             s = self.projects[job]
@@ -1643,6 +1719,7 @@ class Manager:
         options = {}
         workspace_draft = None
         batch = None
+        command_batch = False
         work_format = False
         damaged = []
         available = {}
@@ -1927,10 +2004,13 @@ class Manager:
                         raise
                 if not work_format:
                     work_log = s.get("activeTools", [])
+                    command_batch = bool(batch and any(call["tool"] == "run_command" for call in batch))
                     if batch:
                         recovery84.guard_batch(s, batch)
                         damaged = recovery84.corrupted_batch(s, batch)
-                    if batch and not damaged:
+                    if command_batch:
+                        check(len(batch) == 1, "动态命令必须单独成批")
+                    if batch and not damaged and not command_batch:
                         with self.lock:
                             if self.late(s, req):
                                 return True
@@ -1944,7 +2024,19 @@ class Manager:
                             asyncio.wait_for(agent8.run_tools(tree_path, *work, batch), guard.cutoff - time.time())
                         )
                         work_log = work_log + rows
-                    if batch or "ask" not in json.loads(reply):
+                    if command_batch and not damaged:
+                        with self.lock:
+                            if self.late(s, req):
+                                return True
+                        self.library.check_current(c)
+                        check(
+                            len(work_log) + len(batch) <= workspace8.tool_limit(c["target"]["files"])
+                            and not self.shutdown.is_set(),
+                            "工具预算不足或已暂停",
+                        )
+                    if command_batch:
+                        workspace_draft = s.get("workingDraft") or s["draft"] or c["original"]
+                    elif batch or "ask" not in json.loads(reply):
                         workspace_draft = workspace8.verify_chain(
                             cfg, self.root, s["draft"] or c["original"], work_log, final=not batch
                         )
@@ -2062,6 +2154,14 @@ class Manager:
                         "recovery",
                         "发现新增 U+FFFD，本批未运行任何工具。要求原 Main 重新核对内容，不猜原字符。",
                     )
+                    self.save(s)
+                    return True
+                if command_batch:
+                    if paused:
+                        s["status"] = "RUNNING"
+                    commandflow.begin(s, req["tag"], batch[0], available, now=time.time())
+                    if paused:
+                        s["status"] = "PAUSED"
                     self.save(s)
                     return True
                 if batch:

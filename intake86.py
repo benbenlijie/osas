@@ -52,6 +52,26 @@ def configure(form, c, info):
         value = form.get(key, False)
         check(type(value) is bool, "文件结构或文档授权无效")
         c["repository"][key] = value
+    try:
+        import commandgate
+
+        enabled = form.get("allowCommands", False)
+        seconds = form.get("commandSeconds", 30)
+        calls = form.get("commandCalls", 5)
+        output = form.get("commandOutput", 8192)
+        network = form.get("commandNetwork", False)
+        check(
+            type(enabled) is bool and type(network) is bool
+            and type(seconds) is int and 1 <= seconds <= 120
+            and type(calls) is int and 1 <= calls <= 50
+            and type(output) is int and 256 <= output <= 65536,
+            "命令权限设置无效",
+        )
+        c["commandPolicy"] = commandgate.freeze_policy(
+            enabled=enabled, max_seconds=seconds, max_output=output, max_calls=calls, network=network
+        )
+    except Exception:
+        raise ValueError("命令权限设置无效") from None
     check(
         c["maxCalls"] >= minimum(c, len(c["acs"])) + 3, "需预留取证、选定范围与再次三问的请求，单项至少 13 次"
     )

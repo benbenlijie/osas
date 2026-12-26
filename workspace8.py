@@ -297,6 +297,15 @@ def verify_chain(cfg, state, initial, records, *, final):
             )
             hashes[name] = None
             tests = None
+        if row["tool"] == "run_command":
+            request_sha = row.get("requestSha")
+            check(
+                row.get("status") in ("finished", "failed", "timeout", "unavailable", "denied")
+                and type(request_sha) is str
+                and re.fullmatch(r"[0-9a-f]{64}", request_sha)
+                and row.get("sha") == request_sha,
+                "命令记录不符",
+            )
         if row["tool"] == "run_tests":
             tests = row
     if final:

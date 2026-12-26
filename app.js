@@ -65,8 +65,12 @@ $('wait810').onclick=()=>{
  const n=round89,until=Date.now()+600000;waitTimer=setTimeout(()=>waitStep(n,until),15000);
  threadIssue='正在等候写入端释放。每 15 秒只读复查，最多 10 分钟，不自动启动。';text('info89',threadIssue);summary();
 };
+const commandFields=['commandSeconds','commandCalls','commandOutput','commandNetwork'];
 function invalidateRepo(){
  clear89();
+ inputs.allowCommands.checked=$('commandNetwork').checked=false;
+ $('commandSeconds').value='30';$('commandCalls').value='5';$('commandOutput').value='8192';
+ $('commandPolicyFields').hidden=true;
  ++scanRound;repo=null;repoIssue='';$('confirmSnapshot').checked=false;$('scope810').hidden=true;for(const k of ['allowCreate','allowDocs','allowMove','allowDelete','allowMerge'])inputs[k].checked=false;inputs.share.checked=inputs.treeWrite.checked=inputs.consent.checked=false;
  $('repoInfo').hidden=true;$('repoFiles').textContent='';
  text('repoNote','先在本机检查目录，不向模型发送数据。');
@@ -231,7 +235,13 @@ function summary(){
  for(const role of ['supervisor','main'])if(inputs[role+'Model'])inputs[role+'Model'].placeholder=inputs[role+'Model'].required?'必填 · OpenCode 用 provider/model':'默认 · OpenCode 用 provider/model';
  if(adopt&&auto)text('testHint','原 Supervisor 交接另计 1 次，单项总计至少 14 次；另行核对长期推进、故障恢复和纠偏授权。');
  if(preset)text('targetHint',tree?'独立工作树：每个项目绑定一个新分支。严格监督基础 4 次请求，每项至少 6 次，复查和返工另计。':scoring?'隔离验收需要明确填写两个模型名称。点击启动会使用真实 CLI，可能计费。':scoped?'严格监督基础 4 次，每项至少 4 次请求；定时复查与返工另计。仅限一次批准，不自动提交或发布。':'选择预设才会接入，默认不读取仓库。');
- text('summary',`${adopt?'接管原 Supervisor · ':''}${auto&&inputs.allowCreate.checked?'允许新建 · ':''}${auto&&inputs.allowDocs.checked?'允许文档 · ':''}${auto&&inputs.allowMove.checked?'允许移动 · ':''}${auto&&inputs.allowDelete.checked?'允许删除 · ':''}${auto&&inputs.allowMerge.checked?'可另批本地合并 · ':''}${auto?(repo?.name||'请检查仓库')+' · ':scoped?preset.label+' · ':''}${inputs.continuous.checked?'自动派单 · 长期自主推进 · ':inputs.authority.value==='auto'?'自动派单 · ':'逐单确认 · '}${labels[inputs.supervisor.value]||'未选择'} → ${labels[inputs.main.value]||'未选择'} · 至多 ${inputs.maxCalls.value} 次请求 / ${inputs.minutes.value} 分钟${Number(inputs.minutes.value)>=60&&Number(inputs.minutes.value)%60===0?`（${Number(inputs.minutes.value)/60} 小时）`:''} · 单次请求 ≤ ${inputs.requestMinutes.value} 分钟 · 每 ${inputs.interval.value} 分钟复核`);
+ $('commandPermit').hidden=inputs.allowCommands.disabled=!auto;
+ if(!auto)inputs.allowCommands.checked=false;
+ const commands=auto&&inputs.allowCommands.checked;
+ $('commandPolicyFields').hidden=!commands;
+ for(const id of commandFields)$(id).disabled=!commands;
+ if(!commands)$('commandNetwork').checked=false;
+ text('summary',`${adopt?'接管原 Supervisor · ':''}${commands?'动态命令(逐次批准) · ':''}${auto&&inputs.allowCreate.checked?'允许新建 · ':''}${auto&&inputs.allowDocs.checked?'允许文档 · ':''}${auto&&inputs.allowMove.checked?'允许移动 · ':''}${auto&&inputs.allowDelete.checked?'允许删除 · ':''}${auto&&inputs.allowMerge.checked?'可另批本地合并 · ':''}${auto?(repo?.name||'请检查仓库')+' · ':scoped?preset.label+' · ':''}${inputs.continuous.checked?'自动派单 · 长期自主推进 · ':inputs.authority.value==='auto'?'自动派单 · ':'逐单确认 · '}${labels[inputs.supervisor.value]||'未选择'} → ${labels[inputs.main.value]||'未选择'} · 至多 ${inputs.maxCalls.value} 次请求 / ${inputs.minutes.value} 分钟${Number(inputs.minutes.value)>=60&&Number(inputs.minutes.value)%60===0?`（${Number(inputs.minutes.value)/60} 小时）`:''} · 单次请求 ≤ ${inputs.requestMinutes.value} 分钟 · 每 ${inputs.interval.value} 分钟复核`);
  const memoryReady=notebook.ready(adopt||auto||scoped&& !['repo','patch'].includes(preset.kind));
  const gaps=[];
  if(!ready||saving)gaps.push(saving?'操作处理中':'等待本机服务连接');
@@ -528,7 +538,10 @@ function render(data){
  $('create').disabled=!!active&&!['DONE','STOPPED'].includes(data.projects.find(s=>s.id===active)?.status);
  if($('create').disabled||(!lastRender&&current))page(false);
  if(data.agent814)agentPanel(data.agent814);
- summary();if(!current)return;
+ summary();
+ const command=current?.ticket?.kind==='command';
+ $('commandApprove').hidden=$('commandDeny').hidden=!command||!current.ticket.id||current.id!==active||current.status!=='OWNER';
+ if(!current)return;
  const s=current, c=s.config, t=s.ticket, locked=s.id!==active||['DONE','STOPPED'].includes(s.status);
  if(c.adopt){
   const health={BUSY:'在途',OVERDUE:'超时',LIMIT:'到达预算',PACED:'等待复核',DOWN:'调度中断',IDLE:'正在唤醒',READY:'就绪'};
@@ -565,7 +578,7 @@ function render(data){
   const check=s.checkpoints?.at(-1);if(check)entry('path81','最近一次目标复核 · '+check.verdict,check.card.risk+'　下一步：'+check.card.next);
  }
  $('actionBox').hidden=!t&&!s.notice;
- text('actionTitle',t?.kind==='execute'?'请审核一次性操作 · '+c.target.label:s.notice?'本次请求需要人工核查':t?.kind==='final'?'请验收交付稿':'需要你的决定');
+ text('actionTitle',command?'请批准动态命令':t?.kind==='execute'?'请审核一次性操作 · '+c.target.label:s.notice?'本次请求需要人工核查':t?.kind==='final'?'请验收交付稿':'需要你的决定');
  text('question',s.notice||t?.question||'');text('alertStatus',s.notification);
  $('recovery').hidden=locked||s.status!=='RECONCILE'||!s.quarantineSha||!s.pending||s.deadline<=data.serverTime||s.calls>=c.maxCalls;
  if($('messageSha').dataset.tag!==s.pending?.tag){$('messageSha').value='';$('messageSha').dataset.tag=s.pending?.tag||''}
@@ -590,12 +603,35 @@ function render(data){
  text('accept',t?.mergeApproval?'仅验收补丁，不合并':'确认交付');
  if(s.merged)entry('result','已合并至本地 '+s.merged.branch,`${s.merged.base.slice(0,12)} → ${s.merged.head.slice(0,12)} · 已回读，未推送`);
  $('approve').hidden=waiting||t?.kind!=='dispatch';$('accept').hidden=waiting||t?.kind!=='final';
- $('feedback').hidden=$('answer').hidden=waiting||!t||['budget','diagnosis'].includes(t.kind)||!!s.result||!!s.probe84||!!(s.repair84&&s.repair84.stage!=='VERIFIED')||!!c.trial;
+ $('feedback').hidden=$('answer').hidden=waiting||!t||command||['budget','diagnosis'].includes(t.kind)||!!s.result||!!s.probe84||!!(s.repair84&&s.repair84.stage!=='VERIFIED')||!!c.trial;
  $('learnBox').hidden=$('feedback').hidden||!c.journey;
  $('pause').hidden=locked||s.status!=='RUNNING';$('resume').hidden=locked||s.status!=='PAUSED'||!!s.pending;
  $('stop').hidden=locked||!!s.pending&&s.status!=='RECONCILE';text('stop',c.adopt?'结束接管':'结束项目');
  showFiles(s);$('download').disabled=patch?!s.result?.receipt?.exported:!s.draft;
  for(const id of ['review','events','stats','policy','goalCheck'])$(id).replaceChildren();
+ const policy=c.commandPolicy??s.commandPolicy;
+ if(policy){
+  const names={seconds:'单次时限（秒）',calls:'次数上限',output:'输出上限',network:'允许联网',enabled:'启用'};
+  const details=typeof policy==='object'?Object.entries(policy).map(([k,v])=>`${Object.hasOwn(names,k)?names[k]:k}：${typeof v==='boolean'?(v?'是':'否'):JSON.stringify(v)}`).join(' · '):String(policy);
+  entry('policy','动态命令 · 冻结策略',`${details} · 已执行 ${s.commandUsed??0} 次`);
+ }
+ if(s.commandPending)entry('stats','待处理命令',typeof s.commandPending==='string'?s.commandPending:JSON.stringify(s.commandPending));
+ if(s.commandResults){
+  const results=Array.isArray(s.commandResults)?s.commandResults:[s.commandResults];
+  for(const result of results){
+   const outcome=[];
+   let detail='';
+   if(result&&typeof result==='object'&&!Array.isArray(result)){
+    const {status,exitCode,timedOut,...rest}=result;
+    if(status!=null&&status!=='')outcome.push(`状态：${status}`);
+    if(exitCode!=null)outcome.push(`退出码：${exitCode}`);
+    if(typeof timedOut==='boolean')outcome.push(`超时：${timedOut?'是':'否'}`);
+    if(Object.keys(rest).length)detail=JSON.stringify(rest);
+   }else detail=typeof result==='string'?result:JSON.stringify(result);
+   const preview=detail.length>512?detail.slice(0,512)+'…':detail;
+   entry('stats','命令回执',[outcome.join(' · '),preview].filter(Boolean).join('\n'));
+  }
+ }
  for(const [k,v] of Object.entries(c.acs)){
   const r=verdict(s,k); entry('review',k+' · '+(r?.verdict||'待复核'),v+(r?'\n'+r.reason+(r.quote?'\n原文：'+r.quote:''):''));
  }
@@ -637,7 +673,16 @@ form.oninput=e=>{
  if(e.target===inputs.mainModel)autoModel='';
  if(e.target===inputs.main&&autoModel){inputs.mainModel.value='';autoModel=''}if([$('adoptMode'),$('thread89'),inputs.supervisor,inputs.supervisorModel].includes(e.target))clear89();if(e.target===inputs.target){inputs.share.checked=inputs.treeWrite.checked=false;if(!preset)invalidateRepo()}if(e.target.id==='fileLimit'||['allowMerge','allowCreate','allowDocs','allowMove','allowDelete'].includes(e.target.name))inputs.treeWrite.checked=false;if(e.target!==inputs.consent)inputs.consent.checked=false;summary()};
 $('sample').onclick=()=>{if((inputs.goal.value||inputs.criteria.value)&&!confirm('替换当前尚未提交的目标和验收条件？'))return;inputs.name.value='上线检查清单';inputs.goal.value='为第一次发布内部网页的团队编写一份可勾选的上线检查清单，使用 Markdown。';inputs.criteria.value='覆盖发布准备、上线验证和回滚三个阶段\n每项列出负责人角色和可核验的完成依据\n文末说明何时应停止发布';inputs.consent.checked=false;summary()};
-form.onsubmit=e=>{e.preventDefault();if($('start').disabled)return;const cfg=Object.fromEntries(new FormData(form));if($('adoptMode').checked){if(!original89||!$('confirm89').checked||!([original89.uid,'codex://threads/'+original89.uid].includes($('thread89').value)))return error('请先检查并授权原对话');cfg.adopt={token:original89.token,confirm:true}}for(const k of ['maxCalls','minutes','interval','requestMinutes'])cfg[k]=Number(cfg[k]);for(const k of ['consent','desktop','share','paced','autoRework','isolatedTests','treeWrite','strict','autoRecover','continuous','allowMerge','allowCreate','allowDocs','allowMove','allowDelete'])cfg[k]=inputs[k].checked;if(cfg.adopt)cfg.strict=true;if(automatic()){if(!repo||repo.path!==$('repoPath').value){invalidateRepo();summary();return error('目录已变化，请重新检查。')}cfg.repository={token:repo.token,limit:Number($('fileLimit').value)};if(snapshotMode()){cfg.confirmSnapshot=$('confirmSnapshot').checked;if(cfg.adopt)cfg.privateHandoff=$('privateHandoff').checked}cfg.target='';cfg.historyPack=''}if(!cfg.strict)cfg.historyPack='';const memory=notebook.selection();if(memory)cfg.memory=memory;const journey=trail.selection();if(journey)cfg.journey=journey;change('start',{form:cfg,previous:active})};
+form.onsubmit=e=>{e.preventDefault();if($('start').disabled)return;const cfg=Object.fromEntries(new FormData(form));if($('adoptMode').checked){if(!original89||!$('confirm89').checked||!([original89.uid,'codex://threads/'+original89.uid].includes($('thread89').value)))return error('请先检查并授权原对话');cfg.adopt={token:original89.token,confirm:true}}for(const k of ['maxCalls','minutes','interval','requestMinutes'])cfg[k]=Number(cfg[k]);
+ for(const k of ['consent','desktop','share','paced','autoRework','isolatedTests','treeWrite','strict','autoRecover','continuous','allowMerge','allowCreate','allowDocs','allowMove','allowDelete','allowCommands'])cfg[k]=inputs[k].checked;
+ if(!automatic())cfg.allowCommands=false;
+ if(cfg.allowCommands){
+  cfg.commandSeconds=Number($('commandSeconds').value);
+  cfg.commandCalls=Number($('commandCalls').value);
+  cfg.commandOutput=Number($('commandOutput').value);
+  cfg.commandNetwork=$('commandNetwork').checked;
+ }else for(const id of commandFields)delete cfg[id];
+ if(cfg.adopt)cfg.strict=true;if(automatic()){if(!repo||repo.path!==$('repoPath').value){invalidateRepo();summary();return error('目录已变化，请重新检查。')}cfg.repository={token:repo.token,limit:Number($('fileLimit').value)};if(snapshotMode()){cfg.confirmSnapshot=$('confirmSnapshot').checked;if(cfg.adopt)cfg.privateHandoff=$('privateHandoff').checked}cfg.target='';cfg.historyPack=''}if(!cfg.strict)cfg.historyPack='';const memory=notebook.selection();if(memory)cfg.memory=memory;const journey=trail.selection();if(journey)cfg.journey=journey;change('start',{form:cfg,previous:active})};
 $('probe').onclick=async()=>{
  if(!ready||closed||saving||$('probe').disabled)return;
  $('probe').disabled=true;
@@ -668,6 +713,21 @@ $('execute').onclick=()=>{
  const s=current,t=s.ticket;
  if(!t||t.kind!=='execute'||!confirm((s.config.target.kind==='patch'?'仅在 OSAS 私有项目目录导出补丁，不修改仓库。':s.config.target.kind==='repo'?'将替换已审阅文件，不自动回滚。':'将运行一次固定作业，可能产生生产副作用；超时不代表取消。')+'\n根本目标：'+s.config.goal+'\n请确认目标未变，已独立核查权限、备份、停损及所有前置门禁。\n'+describe(s.config.target)))return;
  change('control',{action:'execute',id:s.id,ticket:t.id,answer:t.proposal});
+};
+function canDecideCommand(s,t){
+ return ready&&!saving&&!closed&&s===current&&!!s?.id&&s.id===active&&s.id===selected&&s.status==='OWNER'&&
+  t===s.ticket&&t?.kind==='command'&&!!t.id&&t.id===prevTicket;
+}
+$('commandApprove').onclick=()=>{
+ const s=current,t=s?.ticket;
+ if(!canDecideCommand(s,t))return;
+ const detail=s.commandPending?JSON.stringify(s.commandPending):t.question;
+ if(!confirm(`确认在只读快照沙箱执行一次此动态命令？\n项目：${s.config.name}\n票号：${t.id}\n${detail||''}`))return;
+ if(canDecideCommand(s,t))change('control',{action:'command',id:s.id,ticket:t.id,answer:''});
+};
+$('commandDeny').onclick=()=>{
+ const s=current,t=s?.ticket;
+ if(canDecideCommand(s,t))change('control',{action:'deny',id:s.id,ticket:t.id,answer:''});
 };
 for(const action of ['approve','accept','feedback','stop','pause','resume'])$(action).onclick=()=>{
  if(action==='stop'&&!confirm(current.config.adopt?'结束接管并停止派发？保留原对话与已追加消息，已发请求无法撤回，记录将保留。':'停止本地推进？已发请求无法撤回，记录将保留。'))return;
