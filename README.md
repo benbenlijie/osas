@@ -75,6 +75,7 @@ codex mcp add osas -- "$(command -v python3)" -IB "$PWD/osas_mcp.py"
 | `osas_mcp.py` | 标准 MCP stdio 适配器、事件订阅、资源更新和脱敏 logging |
 | `events815.py` / `reserve815.py` | 安全事件窗口、告警级别与复用请求预留 |
 | `test_agent815.py` / `test_mcp814.py` | 真实 MCP SDK、控制器、浏览器和复用委托回归测试 |
+| `commandgate.py` / `test_commandgate.py` | 动态命令工具协议、权限策略、单次审批与隔离执行核心（未接入主流程） |
 | `OPERATIONS.md` / `PROTOCOL.md` | 操作、权限、预算、故障处理与协议边界说明 |
 
 部分模块名保留 `814` 等历史编号以维持接口兼容，不代表运行旧版控制器；当前状态版本是 `8.15`。

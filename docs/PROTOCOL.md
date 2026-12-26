@@ -2,6 +2,12 @@
 
 `launch.py` 使用独立 `osas815` 状态（版本字段 `"8.15"`），拒绝旧项目记录。文本模式继承下节的 Alpha 5 协议。新增能力的具体格式见 [操作与验收指南](OPERATIONS.md)。
 
+### 动态命令工具核心（独立模块，尚未接入主流程）
+
+- `commandgate.py` 定义 Owner 逐次批准的动态命令工具协议与权限模型，当前只作为可单测核心模块，不改变 `project5.py`/`tools8.py` 的默认行为，也不允许模型直接执行命令。
+- 默认策略禁用；策略字段（`enabled/max_seconds/max_output/max_calls/network`）冻结并带摘要。调用校验只允许 `role=main`、`phase=WORK`、预算内、仅含 `tool/argv` 与可选 `cwd/seconds` 的结构化参数，`argv` 不经过 shell，返回请求摘要。
+- 审批票绑定 job、策略摘要、快照摘要、请求摘要和有效期（≤600 秒），单次使用；任何字段、摘要、请求或快照变化、过期、复用均拒绝。执行前先校验审批，再把快照物化到临时只读副本，用 bubblewrap 隔离运行（`network=True` 时显式共享网络，默认断网），设置只读源码、最小环境、资源限制、超时与输出上限；回执带摘要绑定并标明 `finished/failed/timeout/unavailable`、截断和超时状态。真实接入仍需另行增加控制台审批票、Main 工具协议字段和项目权限冻结入口。
+
 ### 8.15 外部 Agent 接入
 
 - [外部 MCP 工具契约](MCP.md) 与内部 `tools8.py` 完全分离。`osas_mcp.py` 提供 stdio，不启动后台、不读取浏览器入口。`local814.Listener` 仅在 Linux 抽象 Unix socket 上处理一条有界 JSON 请求，双端验 `SO_PEERCRED` UID，按状态目录 inode 和绝对路径区分实例。只支持可信的同机、同一用户、同一网络命名空间；不防该账号的恶意程序。`local814.TOOLS` 明确列出所有参数，未列字段、错误类型、未知工具拒绝。结果只返回列举的投影。模型输出是数据，不是新授权。
