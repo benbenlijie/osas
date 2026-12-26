@@ -1,5 +1,12 @@
 """OSAS 8.1: guard81.py"""
 
+REPORTING_RULE = (
+    "报告口径与交付卫生：数字必须写明统计对象、阶段或分母及排除项；口径变化时分别重算并说明，不能把不同分母的差值当趋势。"
+    "样本、局部运行或抽样只支持其实际覆盖范围，不得外推全集或类别。"
+    "隔离或剔除只作用于有证据的最小单元；除非已证明是批次级故障，不得连带放弃整个父任务。"
+    "暂缓、隔离、拒绝项不进入默认交付清单或主结果，另行记录原因、影响和重开条件。"
+)
+
 
 def validate_checkpoint(card, goal, acs, review, verdict, final):
     if not isinstance(goal, str) or not goal.strip():
