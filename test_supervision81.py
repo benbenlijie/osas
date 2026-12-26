@@ -8,6 +8,7 @@ import pytest
 
 import project5
 from project5 import Manager
+import inbox812
 import supervision81 as sup
 from test_project5 import ALL, FORM
 
@@ -419,3 +420,34 @@ def test_approval_does_not_skip_ack_or_change_oversight(tmp_path):
     state = drive(m, f)
     assert state["ticket"]["kind"] == "final"
     assert state["routeSeal"] == s["routeSeal"] and f.phases[-4:] == ["ACK", "WORK", "REVIEW", "GOAL"]
+
+
+def test_reporting_and_delivery_hygiene_reaches_roles(tmp_path):
+    seen = {}
+
+    def capture(c, obj):
+        if c["supervisionPhase"] == "GOAL":
+            seen["roleBoundary"] = c["roleBoundary"]
+        return obj
+
+    m, f = start(tmp_path, capture)
+    drive(m, f, 1)
+    for word in ("统计对象", "分母", "样本", "最小单元", "默认交付清单"):
+        assert word in seen["roleBoundary"]
+
+    state = {
+        "config": {
+            "goal": "交付",
+            "acs": {"AC01": "验证"},
+            "limits": {},
+            "maxCalls": 2,
+        },
+        "phase": "RUN",
+        "calls": 0,
+        "events": [],
+        "run85": {"handoffs": []},
+        "inbox": [{"text": "这个数字的口径是什么？"}],
+    }
+    prompt = inbox812.prompt(state, "tag")
+    for word in ("统计对象", "分母", "样本", "最小单元", "默认交付清单"):
+        assert word in prompt
