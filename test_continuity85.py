@@ -293,6 +293,7 @@ def test_console(tree, monkeypatch):  # noqa: F811
             expect(p.locator("#runHealth")).to_have_text("等你决定")
             expect(p.locator("#runRoute")).to_contain_text("AC02 · 已复核")
             expect(p.locator("#runLog")).to_contain_text("AC01 → AC02")
+            expect(p.locator("#path81")).to_contain_text("隔离套件 PASS")
             assert not errors and p.evaluate("document.documentElement.scrollWidth<=innerWidth")
             b.close()
     finally:

@@ -28,6 +28,7 @@ import continuity85
 import runway85
 import drift71
 import engines5
+import goal_runtime
 import isolate71
 import library82
 import journey83
@@ -313,6 +314,7 @@ def prompt(s, phase, tag, *, available=None):
                     " 当前尚在只读调查阶段，先检查用户意图，不要求预先提供编辑文件、测试或拆解清单；由你在下一阶段发现并选定。"
                 )
         sup.prompt(s, phase, context, instructions)
+        context["executionState"] = sup.execution_state(s, time.time(), phase)
         if c.get("adopt") and phase in ("SURVEY", "PLAN", "REVIEW", "GOAL"):
             instructions[phase] += (
                 " 对照 handoff.risk、adjustment 与最新工作证据，落实已识别的监督改进。"
@@ -588,6 +590,8 @@ def accept(s, req, raw, *, workspace_draft=None, available=None):
             check(obj["acs"] == [outstanding(s)], "WRONG_MILESTONE")
             if active_repair:
                 obj["diagnosis"] = diagnosis
+            if strict and s.get("goalContract"):
+                obj["contribution"] = goal_runtime.contribution(s, sup.step_for(s, obj["acs"][0]))
             obj["id"] = digest([req["tag"], s["seal"], obj])[:24]
             if active_repair:
                 repair.update(stage="ACK", assignment=obj["id"], diagnosis=diagnosis)
@@ -644,6 +648,7 @@ def accept(s, req, raw, *, workspace_draft=None, available=None):
             if s.get("rework") and not s["rework"].get("resubmitted"):
                 s["rework"]["resubmitted"] = True
                 s["nextCheck"] = 0
+        s.pop("suiteVerification", None)
         s["drafts"].append(fingerprint)
         s.update(draft=draft, phase="REVIEW", review=s["review"] if target or strict else {})
         log(s, "draft", "已收到完整稿，等待逐项复核。")
@@ -700,6 +705,9 @@ def accept(s, req, raw, *, workspace_draft=None, available=None):
         if s["config"].get("isolatedTests"):
             receipt = s.get("testReceipt") or {}
             check(receipt.get("draftSha") == digest(s["draft"]), "隔离测试记录与候选不符")
+            if strict and s.get("goalContract"):
+                s["suiteVerification"] = goal_runtime.verify_tests(s, obj["checks"])
+                check(s["suiteVerification"]["status"] != "ESCALATE", "隔离测试证据失配")
             if not revise and receipt["status"] != "PASS":
                 s.update(evidence={}, phase="PLAN", review={})
                 ask(s, "question", "监督复核与隔离测试冲突，未放行。请核查测试与候选。")
@@ -818,6 +826,9 @@ class Manager:
                 self.lease = takeover89.claim(s["config"]["adopt"]["uid"])
                 if not s["pending"] and s["status"] != "RECONCILE" and not self.verify_supervisor(s):
                     continue
+            if s.get("commandClaim") and s["status"] == "OWNER":
+                reconcile(s, "已登记命令但未收到确认回执，须人工核对，不能重新审批。")
+                self.save(s)
             if s["status"] != "RECONCILE" and (s["pending"] or s["status"] == "RUNNING"):
                 if s["pending"]:
                     reconcile(s, "上次退出时存在未确认的请求。请核对原通道和现场，不重试。")
@@ -951,6 +962,7 @@ class Manager:
                 current["messageBlock"] = inbox812.blocked(current, time.time())
             if current and current["config"].get("oversight"):
                 current["currentDraftSha"] = digest(current["draft"])
+                current["executionState"] = sup.execution_state(current, time.time())
             if current and current["config"].get("adopt"):
                 current["monitor89"] = dict(state=self.health(current, time.time()), heartbeat=self.heartbeat)
             if current and current["config"].get("continuous"):
@@ -1542,6 +1554,8 @@ class Manager:
                                 "route",
                                 "survey",
                                 "routeSeal",
+                                "goalContract",
+                                "suiteVerification",
                                 "reviewSha",
                                 "suggestions",
                                 "memoryUse",
@@ -1734,6 +1748,10 @@ class Manager:
                 alert = True
             elif state == "RUNNING" and not s["pending"]:
                 alert = False
+                if s.get("uncertain") or s.get("commandClaim"):
+                    reconcile(s, "先核对未确认的行动，不重派。")
+                    self.save(s)
+                    return True
                 c = s["config"]
                 now = time.time()
                 if now >= s["deadline"] or s["calls"] >= c["maxCalls"]:
@@ -1871,6 +1889,8 @@ class Manager:
                     testing = True
                     draft = s["draft"].copy()
                     req = dict(phase="TEST", at=now, tag=f"test-{s['calls']}", draftSha=digest(draft))
+                    if c.get("oversight") and s.get("goalContract"):
+                        req["environment"] = goal_runtime.environment_id(s)
                     log(s, "test", "在只读隔离副本中运行候选固定测试。")
                 else:
                     role = "main" if phase in ("READY", "ACK", "WORK") else "supervisor"

@@ -565,6 +565,15 @@ function render(data){
   text('coverage',`${passed} / ${ac.length} 项当前稿复核通过`);
   text('baseline',s.survey?`已核对 ${Object.keys(s.survey.quotes).length} 项来源 · 复用基线：${s.survey.baseline||'未指定'} · 执行者：Main Agent`:'尚未完成证据核查和全量拆解，不得派单。');
   $('path81').replaceChildren();$('trace81').replaceChildren();
+  const cursor=s.executionState;
+  if(cursor){
+   const actions={WAITING_RESULT:'等待回执',WAITING_CHECK:'等待定时复核',RECONCILE:'核对现场，禁止重派',OWNER:'等待你的决定',READY_FOR_ACCEPTANCE:'等待最终验收',BUDGET_EXHAUSTED:'预算已用尽',BLOCKED:'已停损'};
+   const next=actions[cursor.nextAction]||phases[cursor.nextAction]||states[cursor.nextAction]||cursor.nextAction;
+   const pending=cursor.inflight.map(r=>phases[r.phase]||r.phase).join('、');
+   const details=[cursor.activeAC,pending&&'在途 '+pending,cursor.lastTool&&'最近工具 '+cursor.lastTool,cursor.suiteStatus&&'隔离套件 '+cursor.suiteStatus];
+   entry('path81','下一步 · '+next,details.filter(Boolean).join(' · ')||'剩余 '+cursor.remaining.length+' 项');
+   for(const row of cursor.remaining)entry('trace81',row.ac+' · 待验收',row.gap);
+  }
   if(s.survey){
    entry('trace81','核查结论',s.survey.findings);
    for(const [k,v] of Object.entries(s.survey.quotes))entry('trace81',k,v);

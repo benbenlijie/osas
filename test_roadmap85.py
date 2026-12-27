@@ -3,7 +3,7 @@
 import unittest
 from copy import deepcopy
 
-from roadmap85 import build
+from roadmap85 import build, choose_ready
 
 
 class UnhashableStr(str):
@@ -67,6 +67,49 @@ class RoadmapTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     build(*args)
                 self.assertEqual(args, before)
+
+
+class ChooseReadyTests(unittest.TestCase):
+    def setUp(self):
+        self.acs = ['P', 'Z', 'B', 'A', 'D']
+        self.deps = {'P': [], 'Z': ['P'], 'B': ['P'],
+                     'A': ['P'], 'D': ['Z']}
+        self.route = build(self.acs, self.deps, ['P'])
+
+    def check_choice(self, route, failures, revisions, expected):
+        args = (route, failures, revisions)
+        before = deepcopy(args)
+        result = choose_ready(*args)
+        self.assertEqual(args, before)
+        self.assertEqual(result, expected)
+
+    def test_revision_beats_zero_failure_ordinary_ac(self):
+        self.check_choice(self.route, {'Z': 0, 'B': 9, 'A': 0}, {'B'}, 'B')
+
+    def test_fewer_failures_within_each_group(self):
+        failures = {'Z': 5, 'B': 2, 'A': 3}
+        self.check_choice(self.route, failures, set(), 'B')
+        self.check_choice(self.route, failures, {'Z', 'A'}, 'A')
+
+    def test_missing_failures_count_as_zero(self):
+        self.check_choice(self.route, {'Z': 1, 'B': 2}, set(), 'A')
+        self.check_choice(self.route, {'Z': 1, 'B': 2}, {'Z', 'A'}, 'A')
+        self.check_choice(self.route, {'B': 0, 'A': 0}, set(), 'Z')
+
+    def test_ties_preserve_route_order(self):
+        failures = {'A': 4, 'B': 4, 'Z': 4}
+        self.check_choice(self.route, failures, set(), 'Z')
+        self.check_choice(self.route, failures, {'A', 'B'}, 'B')
+
+    def test_pass_and_blocked_revisions_are_excluded(self):
+        failures = {'Z': 4, 'B': 3, 'A': 2}
+        for revisions in ({'P'}, {'D'}, {'P', 'D'}):
+            with self.subTest(revisions=revisions):
+                self.check_choice(self.route, failures, revisions, 'A')
+
+    def test_no_ready_ac_after_completion(self):
+        route = build(self.acs, self.deps, self.acs)
+        self.check_choice(route, {'Z': 1}, set(self.acs), None)
 
 
 if __name__ == '__main__':

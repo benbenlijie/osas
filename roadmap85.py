@@ -48,3 +48,10 @@ def build(acs, depends, passed):
                 next_ac = ac
         rows.append(dict(ac=ac, state=state, waiting=waiting))
     return dict(nextAC=next_ac, rows=rows)
+
+
+def choose_ready(route, failures, revisions):
+    """Prefer revisions, then fewer failures, breaking ties in route order."""
+    ready = (row['ac'] for row in route['rows'] if row['state'] == 'READY')
+    return min(ready, key=lambda ac: (ac not in revisions, failures.get(ac, 0)),
+               default=None)

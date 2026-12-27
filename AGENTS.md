@@ -2,7 +2,7 @@
 
 ## Repository Status
 
-This is the OSAS (`3.2.0-alpha.8.15`) Git repository: a Linux-local, single-user
+This is the OSAS (`3.2.0-alpha.8.16`) Git repository: a Linux-local, single-user
 agent console built with Python 3.10+ and Node.js. It contains application code,
 regression tests, browser tests, and documentation. Do not treat it as an empty
 or unconfigured repository.

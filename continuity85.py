@@ -1,6 +1,7 @@
 """Bind continuation decisions to controller receipts, never to a model's progress report."""
 
 import cycle85
+import goal_runtime
 import runway85
 import recovery84
 import supervision81 as sup
@@ -180,6 +181,7 @@ def can_resume(s, now):
         and last["order"] == s["assignment"]["id"] == s["ackId"]
         and s["assignmentSeal"] == digest(s["assignment"])
         and sup.scope(s) == s["routeSeal"]
+        and goal_runtime.suite_current(s)
         and s["testReceipt"]["status"] == "PASS"
         and last["sha"] == s["testReceipt"]["draftSha"] == s["reviewSha"] == digest(s["draft"])
     )

@@ -11,6 +11,7 @@ import learning82
 import recovery84
 import handover88
 import roadmap85
+import goal_runtime
 from brief83 import validate_brief
 from recall82 import validate_usage
 from evidence81 import choose_baseline, validate_survey
@@ -152,7 +153,15 @@ def roadmap(s):
     steps = s["route"]["steps"]
     review = snapshot_review(s)
     passed = [key for key, row in review.items() if row["verdict"] == "PASS"]
-    return roadmap85.build(list(s["config"]["acs"]), {r["ac"]: r["depends"] for r in steps}, passed)
+    route = roadmap85.build(list(s["config"]["acs"]), {r["ac"]: r["depends"] for r in steps}, passed)
+    if s.get("goalContract") and s["config"].get("continuous"):
+        failures = {r["ac"]: len(s.get("failed", {}).get(r["issue"], [])) for r in steps}
+        revisions = {k for k, row in review.items() if row["verdict"] == "REVISE"}
+        gap = s.get("rework", {}).get("gap")
+        if gap and not s["rework"].get("resubmitted"):
+            revisions.add(gap["ac"])
+        route["nextAC"] = roadmap85.choose_ready(route, failures, revisions)
+    return route
 
 
 def current_review(s):
@@ -179,12 +188,19 @@ def scope(s):
             s.get("route"),
             s.get("memoryUse"),
             s.get("brief"),
+            *([s["goalContract"]] if "goalContract" in s else []),
         ]
     )
 
 
 def step_for(s, ac):
     return next(step for step in s["route"]["steps"] if step["ac"] == ac)
+
+
+def next_gap(s):
+    if s["config"].get("continuous") and s.get("route"):
+        return recovery84.planning_ac(s) or roadmap(s)["nextAC"]
+    return next(iter(remaining(s)), None)
 
 
 def prompt(s, phase, context, ins):
@@ -256,10 +272,14 @@ def prompt(s, phase, context, ins):
             "quotes 必须精确覆盖 required 全部来源，每条1至300字符，建议用短单行；findings 1至1200字符。steps 严格依次覆盖全部 AC，各一次，后三个说明各1至500字符。依赖仅可引用之前 AC。按照 ownerIssues 固定 issue，如为空自拟唯一英文短标识，小写字母开头、仅小写字母数字和连字符，最多48字符。"
         )
     elif phase == "PLAN":
-        step = step_for(s, recovery84.planning_ac(s) or left[0])
+        step = step_for(s, next_gap(s))
         issue = step["issue"]
         context["currentStep"] = step
+        if s.get("goalContract"):
+            context["contribution"] = goal_runtime.contribution(s, step)
         context["failedMethods"] = s.get("failed", {}).get(issue, [])
+        if context["failedMethods"]:
+            ins[phase] += " 根据失败记录和当前缺口缩小范围，优先换用尚未失败的方法。不得改动验收标准。"
         context["exhaustedMethods"] = s.get("exhausted", {}).get(issue, [])
         context["newEvidenceRequired"] = h["reopen"].get(issue, "")
         context["correctionReason"] = s.get("correctionReason", "")
@@ -400,6 +420,7 @@ def plan(s, obj):
     if pool82:
         s["memoryUse"] = usage
     s.update(survey=obj["survey"], route=obj["route"], issueLock=mapping)
+    s["goalContract"] = goal_runtime.contract(s)
     s["routeSeal"] = scope(s)
 
 
@@ -413,7 +434,7 @@ def usable(s):
 def order(s, obj):
     h = s["config"]["oversight"]
     repairing = recovery84.planning_ac(s)
-    ac = repairing or remaining(s)[0]
+    ac = next_gap(s)
     step = step_for(s, ac)
     # An interrupted AC retains its original dependencies; REVIEW still rechecks all prior items.
     deps_left = remaining(s)
@@ -512,6 +533,17 @@ def final_seal(s):
         handover88.report(s)
         check(s["run85"]["handoffs"][-1]["sha"] == digest(s["draft"]), "最终稿与交接不符")
     check(not s.get("probe84") and s.get("repair84", {}).get("stage", "VERIFIED") == "VERIFIED", "返工未核验")
+    # Approved export and merge revalidate this seal inside their own registered operation.
+    pending = s.get("pending")
+    delivering = (
+        pending and pending.get("phase") in ("EXECUTE", "MERGE") and pending.get("proposal")
+        and s["status"] in ("RUNNING", "PAUSED") and not s.get("ticket")
+    )
+    unresolved = ("uncertain", "commandPending", "commandClaim", "activeTools", "workingDraft")
+    check((not pending or delivering) and not any(s.get(k) for k in unresolved), "仍有未核对的行动或工作稿")
+    if s.get("goalContract"):
+        check(s["goalContract"] == goal_runtime.contract(s), "目标契约变化")
+        check(goal_runtime.suite_current(s), "隔离核验缺失或已过期")
     latest = s["checkpoints"][-1]
     check(
         s["phase"] == "GATE"
@@ -528,6 +560,7 @@ def final_seal(s):
             s["seal"],
             s["routeSeal"],
             s["orders"],
+            *([s["suiteVerification"]] if s.get("suiteVerification") else []),
             s["checkpoints"],
             s["reviewSha"],
             s["review"],
@@ -539,4 +572,70 @@ def final_seal(s):
             *([s["handoff89"], s["cursor89"]] if s["config"].get("adopt") else []),
             *([s["run85"]] if s["config"].get("continuous") else []),
         ]
+    )
+
+
+def execution_state(s, now, request_phase=None):
+    """Rebuild a cold-start cursor from durable state, never from a model summary."""
+    c = s["config"]
+    phase = s["phase"]
+    active = (s.get("assignment") or {}) if phase in ("ACK", "WORK", "REVIEW") else {}
+    pending = None if request_phase else s.get("pending")
+    if s.get("commandClaim"):
+        pending = dict(phase="COMMAND", at=s["commandClaim"]["claimedAt"], sha=s["commandClaim"]["requestSha"])
+    ticket = (s.get("ticket") or {}).get("kind")
+    review = current_review(s)
+    gaps = remaining(s)
+    position = next_gap(s)
+    ac = (active.get("order") or {}).get("ac") or position
+    status = s["status"]
+    if request_phase:
+        action = request_phase
+    elif status in ("STOPPED", "DONE"):
+        action = status
+    elif status == "RECONCILE" or s.get("uncertain"):
+        action = "RECONCILE"
+    elif pending:
+        action = "WAITING_RESULT"
+    elif ticket == "budget":
+        action = "BUDGET_EXHAUSTED"
+    elif ticket == "final":
+        action = "READY_FOR_ACCEPTANCE"
+    elif ticket == "diagnosis":
+        action = "BLOCKED"
+    elif ticket or status == "PAUSED":
+        action = "OWNER"
+    elif now >= s["deadline"] or s["calls"] >= c["maxCalls"]:
+        action = "BUDGET_EXHAUSTED"
+    elif s.get("waitingForCheck") and now < s["nextCheck"]:
+        action = "WAITING_CHECK"
+    elif c.get("adopt") and not s.get("handoff89"):
+        action = "ADOPT"
+    elif phase == "PREPARE":
+        action = phase
+    elif now >= s["nextCheck"] or phase == "GATE":
+        action = "GOAL"
+    elif phase == "WORK" and s.get("probe84"):
+        action = "DIAGNOSE"
+    elif phase == "REVIEW" and c.get("isolatedTests") and not s.get("testReceipt"):
+        action = "TEST"
+    else:
+        action = phase
+    tools = s.get("activeTools") or []
+    snapshot = s.get("workingDraft") or s["draft"]
+    suite = s.get("suiteVerification")
+    suite_status = None
+    if suite and snapshot == s["draft"]:
+        suite_status = suite["status"]
+        if suite_status == "PASS" and not goal_runtime.suite_current(s):
+            suite_status = "STALE"
+    return dict(
+        suiteStatus=suite_status,
+        contractVersion=(s.get("goalContract") or {}).get("version"),
+        phase=phase, activeAC=ac, assignmentId=active.get("id"), nextAction=action,
+        reviewed=[k for k in c["acs"] if k not in gaps],
+        remaining=[dict(ac=k, gap=review.get(k, {}).get("reason") or c["acs"][k]) for k in gaps],
+        inflight=[dict(phase=pending["phase"], at=pending["at"], actionId=digest(pending))] if pending else [],
+        toolCount=len(tools), lastTool=tools[-1]["tool"] if tools else None,
+        snapshot=digest(snapshot) if snapshot else None,
     )

@@ -4,7 +4,7 @@
 
 OSAS 是一个运行在 Linux 本机的开源项目。它不替代模型，而是管理本机已登录的 Codex、OpenCode 或 Claude Code：把自然语言需求拆成可核验的验收条件，安排 Supervisor 取证、派单和复核，让 Main Agent 在独立工作树中执行，并用预算、时限、审批、隔离测试和证据记录约束整个过程。
 
-**当前版本：** `3.2.0-alpha.8.15` · **许可证：** [MIT](LICENSE)
+**当前版本：** `3.2.0-alpha.8.16` · **许可证：** [MIT](LICENSE)
 
 **文档：** [MCP 接入](docs/MCP.md) · [操作指南](docs/OPERATIONS.md) · [协议与证据边界](docs/PROTOCOL.md) · [路线图](docs/ROADMAP.md) · [Phase 1 Benchmark](docs/BENCHMARK_PHASE1.md) · [下一阶段实现与验收](docs/NEXTSTAGE_IMPLEMENTATION.md)
 
@@ -78,7 +78,7 @@ codex mcp add osas -- "$(command -v python3)" -IB "$PWD/osas_mcp.py"
 | `commandgate.py` / `commandflow.py` | 动态命令工具协议、权限策略、单次审批、持久防重放与隔离执行；`test_command*.py` 为对应验收 |
 | `OPERATIONS.md` / `PROTOCOL.md` | 操作、权限、预算、故障处理与协议边界说明 |
 
-部分模块名保留 `814` 等历史编号以维持接口兼容，不代表运行旧版控制器；当前状态版本是 `8.15`。
+Alpha 8.16 沿用 `8.15` 状态格式、`osas815` 状态目录和 MCP 协议。升级时保留已有项目与审批。旧路线继续按原校验执行，新项目或重新取证后启用目标契约。
 
 ## 开发与测试
 
@@ -101,7 +101,7 @@ python3 -B -m pytest -q -p no:cacheprovider \
 
 ## 当前状态与适用边界
 
-- 当前为 **Alpha 8.15 开发版**，面向 Linux 本地单用户环境，不是云服务、生产部署或多人共享服务。
+- 当前为 **Alpha 8.16 开发版**，面向 Linux 本地单用户环境，不是云服务、生产部署或多人共享服务。
 - 真实模型调用可能计费；请求预算和时限是控制器上限，不是供应商金额上限。建议在模型供应商侧另行设置消费限制。
 - 第三方 CLI 仍使用本机认证、配置、插件、MCP 和代理；OSAS 会限制工具与请求，但不能把第三方 CLI 变成完全隔离的安全沙箱。使用前请检查本机配置，不要提交密钥或不可分享的数据。
 - 当前已覆盖核心无付费回归、隔离冷启动、MCP 与真实 Codex 待办写入路径；真人点击、长时间在线订阅展示、客户端自动唤醒和真实付费业务项目质量不应由单元测试推定。
@@ -122,11 +122,17 @@ python3 -B -m pytest -q -p no:cacheprovider \
 
 ---
 
-## 8.15 · 接管已有 Supervisor 或启动新项目
+## 8.16 · 目标控制与中断恢复
 
-以下内容是 Alpha 8.15 的详细操作说明。Linux 本地开发版需要 Python 3.10+、Git，以及至少一种已登录的可信 CLI：Codex、OpenCode 或 Claude Code。网页使用 Python 标准库，不用另装 npm 包。新状态首次启动服务不会发送需求；已授权的长期任务可能在重新启动服务后续接。**勾选授权并点击「启动项目」后使用真实 CLI，可能计费。**
+严格模式将每张派单绑定到目标版本、验收缺口、预期证据和停损条件。控制台的「监督与交付缺口」显示下一步、在途行动和当前稿复核进度。开启隔离测试时，审批前再次校验候选和测试回执。
 
-在解压后的 `osas-v3.2-a815` 目录，用已配好依赖的环境执行：
+任务内部重启后先检查工作稿和回执，再由 Owner 确认继续。若请求结果未知，进入人工核查，禁止直接重发。详见[协议](docs/PROTOCOL.md)和[真实中断验收记录](docs/NEXTSTAGE_IMPLEMENTATION.md)。
+
+## 接管已有 Supervisor 或启动新项目
+
+以下操作沿用 Alpha 8.15 的接口。Linux 本地开发版需要 Python 3.10+、Git，以及至少一种已登录的可信 CLI：Codex、OpenCode 或 Claude Code。网页使用 Python 标准库，不用另装 npm 包。新状态首次启动服务不会发送需求；已授权的长期任务可能在重新启动服务后续接。**勾选授权并点击「启动项目」后使用真实 CLI，可能计费。**
+
+在 OSAS 项目根目录，用已配好依赖的环境执行：
 
 ```bash
 python3 -B launch.py --background
@@ -376,7 +382,7 @@ CLI 使用本机认证、环境、设置及其各自的历史保存机制。OSAS
 
 ---
 
-## 以下仅限历史版本，不能作为 Alpha 8.15 启动说明
+## 以下仅限历史版本，不能作为当前版本的启动说明
 
 旧版数字试验保留原 `osas.py` 命令。要使用旧版离线页面，请运行 `python3 -B launch4.py`。
 
