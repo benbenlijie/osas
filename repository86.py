@@ -74,7 +74,7 @@ def read_sources(root, head=None):
                 and stat.S_ISREG(st.st_mode)
                 and st.st_nlink == 1
                 and st.st_uid == os.getuid()
-                and stat.S_IMODE(st.st_mode) in (0o600, 0o640, 0o644)
+                and targets6.source_mode_ok(st.st_mode)
                 and st.st_size <= 131072,
                 "文件类型、数量、权限或大小不支持",
             )

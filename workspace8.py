@@ -2,7 +2,6 @@
 
 from pathlib import Path
 import re
-import stat
 import tempfile
 
 from channel import check
@@ -112,7 +111,7 @@ def sources(root):
         check(
             total <= 4_194_304
             and b"\0" not in content
-            and stat.S_IMODE(p.stat().st_mode) in (0o600, 0o640, 0o644),
+            and targets6.source_mode_ok(p.stat().st_mode),
             "源码范围异常",
         )
         files[p.name] = content.decode("utf-8")

@@ -14,6 +14,7 @@ import stat
 import addition87
 from channel import check
 import layout86
+from targets6 import source_mode_ok
 
 
 CODE = r"(?:[A-Za-z_][A-Za-z0-9_]*/){0,9}[A-Za-z_][A-Za-z0-9_.-]*\.(py|js)"
@@ -178,7 +179,7 @@ def _read_once(root, path, expected=None):
                 stat.S_ISREG(info.st_mode)
                 and info.st_uid == os.getuid()
                 and info.st_nlink == 1
-                and stat.S_IMODE(info.st_mode) in (0o600, 0o640, 0o644),
+                and source_mode_ok(info.st_mode),
                 "源文件权限或类型异常",
             )
             with os.fdopen(os.dup(fd), "rb") as stream:

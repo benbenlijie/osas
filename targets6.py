@@ -20,6 +20,12 @@ from job6 import freeze, read_file, sha
 from supervise4 import digest, unique_fields, sync_directory
 
 
+def source_mode_ok(st_mode):
+    """Accept executable bits forced by mounts, but no shared writes or special bits."""
+    mode = stat.S_IMODE(st_mode)
+    return (mode & 0o600) == 0o600 and not mode & 0o7022
+
+
 def git(root, *args, input_bytes=None):
     result = subprocess.run(
         [
@@ -93,7 +99,7 @@ def tracked_text(root, head, name, *, worktree=False):
     path = root / name
     data = read_file(path, 131072 if worktree else 96000, private=False)
     check(
-        stat.S_IMODE(path.stat().st_mode) in (0o600, 0o640, 0o644)
+        source_mode_ok(path.stat().st_mode)
         and git(root, "cat-file", "blob", head + ":" + name) == data
         and git(root, "ls-tree", head, "--", name).startswith(b"100644 blob "),
         "文件必须与冻结摘要和已提交的普通文件一致",
