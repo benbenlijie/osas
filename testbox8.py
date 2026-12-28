@@ -49,6 +49,7 @@ def run_suite(snapshot, names, *, trace_files=None, timeout=15):
 
     command = [
         *_HEAD, str(snapshot), '/work', '--chdir', '/work',
+        '--ro-bind', '/usr/share/zoneinfo', '/usr/share/zoneinfo',
         '--tmpfs', '/tmp', '--remount-ro', '/', '--',
         '/usr/bin/prlimit', '--nproc=1:1', '--as=268435456:268435456',
         '--cpu=8:8', '--fsize=2097152:2097152', '--core=0:0', '--',
