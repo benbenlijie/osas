@@ -6,6 +6,15 @@
 <p class="note">仅供可信的本机 Agent。开启后，同一系统账号的客户端可查看本版项目名称、状态、角色链接及 MCP 答复，并提交一条待审核需求。关闭会清除待办、撤销委托，不会中止已发出的请求。重开服务需重新启用。</p>
 <div class="line"><button id="toggleMcp" type="button" disabled>开启 MCP</button><button id="revokeMcp" hidden type="button">撤销委托</button><button type="button" id="manageMcp" hidden>委托当前项目的消息与暂停</button></div>
 <div id="mcpSetup" hidden><p id="mcpNote" role="status"></p>
+<section id="patchCard" hidden>
+<h2>单次补丁任务</h2><pre id="patchGoal"></pre><p id="planSummary"></p>
+<div id="patchTerms" hidden>
+<p>允许双 Codex 会话处理需求、必要源码和反馈，可能计费，金额未知。同账号 MCP 客户端可申请一次变更并暂停，只有你能继续。允许创建独立 Git 分支与工作树，Main 仅编写文本候选，控制器校验后在独立工作树修改已有实现或测试，按选定的固定测试断网复测并在预算内返工。</p>
+<p>验证和监督复核通过后自动导出私有补丁。原分支源码不变，不提交、合并、推送或发布。禁止增删移动文件和临时命令。越界、预算耗尽、证据冲突或结果未知时停止。</p>
+<details><summary>模型、路径、测试候选与方案摘要</summary><pre id="patchDetail"></pre></details>
+</div>
+<div class="line controls"><button type="button" class="primary" id="startPatch">按方案开始</button><button type="button" id="choosePatch">选择 Git 主仓</button><button type="button" id="revisePatch">让 Agent 修改</button><button type="button" id="rejectPatch">拒绝</button></div>
+</section>
 <div id="draft814" hidden><b>外部 Agent 提交的需求 · 尚未启动</b><pre id="draftText"></pre><button type="button" id="reject814">拒绝待办</button></div>
 <div id="delegateBox" hidden><p class="note">在下方新建项目面板选择目录或仅文本、填写两个模型，核对预算及授权。需求和验收条件由 MCP 提交，不使用下方名称、目标或材料。只允许严格监督，不能接管、合并、引用记忆或用预设。启动后允许 MCP 在原预算内向 Supervisor 提问、暂停和继续自己的暂停。</p>
 <label class="check" id="reusePermit814"><input id="reuse814" type="checkbox"><span>显式启用多次委托 <small>默认单次；仅文本或干净 Git 主仓，2–10 次、1–168 小时</small></span></label>
@@ -104,7 +113,7 @@
 <p class="note">首次先问，到期后在下一个安全步骤复查。含初始化、复核和三问；暂停和等候决策也计时。每次 CLI 请求可能涉及多次模型调用，不是金额上限。</p>
 <label class="check"><input type="checkbox" name="desktop">需要决策时发送本机桌面通知</label><button type="button" id="probe" class="link" disabled>测试桌面通知</button><small id="desktopNote" role="status"></small></section>
 <section class="consent"><h2>启动确认</h2><p id="summary"></p><div id="preflight810" role="status" aria-live="polite"><strong>启动前还需要</strong><ul id="gaps810"></ul></div><label class="check"><input type="checkbox" required name="consent"><span><span id="authorize89">我允许创建两条真实会话，</span>将需求、材料、交付稿及我的回复交给所选引擎处理，接受可能产生的费用，且已核查本机 CLI 配置。</span></label><button class="primary wide" id="start" aria-describedby="preflight810" disabled>启动项目 <span>→</span></button><p class="note">不要提供凭据。使用已登录的可信 CLI。工具与只读限制不等同于独立安全沙箱。</p></section></aside></div></form>
-<div id="dashboard" hidden><div class="hero"><div class="line"><h1 id="title"></h1><strong id="badge"></strong></div><p id="target"></p></div>
+<div id="dashboard" hidden><section id="patchOutcome" hidden><h2 id="patchHeading"></h2><p id="patchReceipt"></p><button id="getPatch" hidden>下载已核验补丁</button></section><div class="hero"><div class="line"><h1 id="title"></h1><strong id="badge"></strong></div><p id="target"></p></div>
 <section id="request813" hidden>
 <div class="line"><h2 id="requestTitle"></h2><strong id="requestState"></strong></div>
 <p id="requestTime"></p><p class="note" id="requestActivity"></p>

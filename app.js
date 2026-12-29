@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id), form=$('setup'), inputs=form.elements;
 const key=location.hash.slice(1)||sessionStorage.getItem('osas');
 if(location.hash){sessionStorage.setItem('osas',key);history.replaceState(null,'','/')}
 const labels={codex:'Codex',opencode:'OpenCode',claude:'Claude Code'};
-const states={RUNNING:'推进中',PAUSED:'已暂停',STOPPED:'已结束',DONE:'已交付',RECONCILE:'待核查',OWNER:'等你决定'};
+const states={PATCH_READY:'补丁就绪',RUNNING:'推进中',PAUSED:'已暂停',STOPPED:'已结束',DONE:'已交付',RECONCILE:'待核查',OWNER:'等你决定'};
 const phases={MESSAGE:'Supervisor 答疑',ADOPT:"原会话交接",MERGE:'本地合并',DISCOVER:"监督调查与选定范围",PREPARE:"准备工作树",DIAGNOSE:'复现测试失败',SURVEY:'监督取证与任务拆解',ACK:"主控接单",EXECUTE:"已批准操作",TEST:'隔离测试',GOAL:'目标三问',READY:'主控就绪',PLAN:'监督派单',WORK:'主控交稿',REVIEW:'监督复核'};
 let current=null,selected=null,active=null,ready=false,saving=false,closed=false,revision=0,prevTicket='',lastRender='',historyKey='';
 const text=(id,s)=>$(id).textContent=s;
@@ -461,10 +461,23 @@ function resetReuse814(){
 }
 function agentPanel(d){
  if(!d)return;
- const incoming=d.draft&&!desk?.draft;
+ const incoming=d.draft&&!desk?.draft||d.patch&&!desk?.patch;
+ const card=d.patch,p=card?.plan;
+ $('patchCard').hidden=!card;
+ if(card){
+  text('patchGoal',card.id+' · '+card.task.goal+'\n验收要求 · '+(card.task.criteria||'由 Supervisor 按目标拟定，逐项复核'));
+  $('patchTerms').hidden=$('startPatch').hidden=!p;
+  $('choosePatch').hidden=!!p;
+  text('planSummary',card.error||'请在本机选择或检查 Git 主仓。选择目录仅作预检。');
+  if(p){
+   const f=p.form;
+   text('planSummary',`${p.path} · ${card.branch} @ ${card.head.slice(0,12)} · 仅交付 .patch · 最多 ${f.repository.limit} 个文件 · 上限 ${f.maxCalls} 次请求 / ${f.minutes} 分钟，单次 ${f.requestMinutes} 分钟 · ${when814(p.expires)} 前可启动`);
+   text('patchDetail',[`双 Codex · ${f.mainModel} · 自动派单 · 严格监督`,card.head,card.pin,'可调查',...card.files,'可编辑候选',...card.editable,'固定测试候选（调查后冻结 1–8 个）',...card.tests].join('\n'));
+  }
+ }
  desk=d;
  const g=d.grant,uses=g?.uses??1,remaining=g?.remaining??uses;
- text('mcpState',!d.enabled?'关闭':d.draft?'有一条待审核需求':g?(d.manage?`已委托当前项目 · 剩余 ${remaining}/${uses} 次`:`等待下一条任务 · 剩余 ${remaining}/${uses} 次`):d.manage?'已委托当前项目':'查询与收件已开启');
+ text('mcpState',!d.enabled?'关闭':card?'补丁任务待处理':d.draft?'有一条待审核需求':g?(d.manage?`已委托当前项目 · 剩余 ${remaining}/${uses} 次`:`等待下一条任务 · 剩余 ${remaining}/${uses} 次`):d.manage?'已委托当前项目':'查询与收件已开启');
  $('toggleMcp').disabled=false;text('toggleMcp',d.enabled?'关闭 MCP':'开启 MCP');
  $('mcpSetup').hidden=!d.enabled;
  $('revokeMcp').hidden=!d.grant&&!d.manage;
@@ -473,9 +486,9 @@ function agentPanel(d){
  $('draft814').hidden=!d.draft;
  if(incoming)$('desk814').open=true;
  text('draftText',d.draft?`编号：${d.draft.request_id}\n目标：${d.draft.goal}\n验收：${d.draft.criteria||'按目标拆解'}`:'');
- $('delegateBox').hidden=!!preset||!!d.grant||$('create').disabled;
+ $('delegateBox').hidden=!!card||!!preset||!!d.grant||$('create').disabled;
  text('grant814',d.draft?'审核并启动这条待办':'授权下一条任务 · 10 分钟内一次');
- text('mcpNote',preset?'预设项目仅可查询。':g?grantNote814(g,!!d.manage):d.manage?'已授权当前项目消息与暂停。不会自动批准决策。':$('create').disabled?'当前项目尚未结束，新待办不会自动启动。':'可在 Agent 中提交待办，或预先授权一次启动。');
+ text('mcpNote',card?'本次方案独立于下方新建项目表单。审批前请核对本机目录及目标。':preset?'预设项目仅可查询。':g?grantNote814(g,!!d.manage):d.manage?'已授权当前项目消息与暂停。不会自动批准决策。':$('create').disabled?'当前项目尚未结束，新待办不会自动启动。':'可在 Agent 中提交待办，或预先授权一次启动。');
  syncReuse814();
 }
 async function agentAction(action,extra={}){
@@ -483,12 +496,18 @@ async function agentAction(action,extra={}){
  saving=true;revision++;error('');
  try{
   const d=await api('agent',{action,...extra});agentPanel(d);
-  if(action==='approve'){selected=null;form.reset();resetBudget();invalidateRepo();notebook.reset();$('repoPath').value='';page(false)}
+  if(action==='approve'||action==='startPatch'){selected=null;form.reset();resetBudget();invalidateRepo();notebook.reset();$('repoPath').value='';page(false)}
   if(action==='grant'||action==='approve'){inputs.consent.checked=false;resetReuse814()}
   if(action==='revoke'||action==='disable')resetReuse814();
  }catch(e){error(e.message+' · 请核对当前状态，不要重复授权。')}
  finally{saving=false;summary();poll()}
 }
+$('choosePatch').onclick=()=>{$('snapshot810').checked=false;page(true);scanRepo(true)};
+for(const action of ['startPatch','revisePatch','rejectPatch'])$(action).onclick=()=>{
+ const card=desk?.patch;
+ if(card)agentAction(action,{id:card.id,pin:card.pin});
+};
+$('getPatch').onclick=()=>$('download').click();
 $('toggleMcp').onclick=()=>{
  if(confirm(desk.enabled?'关闭接入并清空未启动的待办、撤销委托？已启动项目继续运行。':'允许同一系统账号的本机客户端查询本版全部项目名称、状态、角色链接和 MCP 答复，并提交待办？不会自动付费。'))agentAction(desk.enabled?'disable':'enable');
 };
@@ -535,14 +554,21 @@ function render(data){
   inputs.consent.checked=false;inputs.treeWrite.checked=false;inputs.share.checked=false;
  }
  active=data.active;current=data.project;selected=current?.id||null;$('history').value=selected||'';$('current').disabled=!active;
- $('create').disabled=!!active&&!['DONE','STOPPED'].includes(data.projects.find(s=>s.id===active)?.status);
+ $('create').disabled=!!active&&!['DONE','STOPPED','PATCH_READY'].includes(data.projects.find(s=>s.id===active)?.status);
  if($('create').disabled||(!lastRender&&current))page(false);
  if(data.agent814)agentPanel(data.agent814);
  summary();
  const command=current?.ticket?.kind==='command';
  $('commandApprove').hidden=$('commandDeny').hidden=!command||!current.ticket.id||current.id!==active||current.status!=='OWNER';
+ const readyPatch=current?.status==='PATCH_READY',changeReason=current?.status==='PAUSED'&&!current.changeDeclined&&current.changeRequest;
+ $('patchOutcome').hidden=!readyPatch&&!changeReason;
+ $('getPatch').hidden=!readyPatch;
+ if(readyPatch||changeReason){
+  text('patchHeading',readyPatch?'补丁已就绪 · 未应用 · 尚未业务验收':'调用方请求变更 · 已暂停');
+  text('patchReceipt',readyPatch?`独立复测通过 · 修改 ${current.result.receipt.changedFiles} 个文件 · job-${current.id}/review.patch · SHA-256 ${current.result.receipt.resultSha}`:`${changeReason}。权限未改变，继续仅执行原方案。如需变更，请结束后重新提交。`);
+ }
  if(!current)return;
- const s=current, c=s.config, t=s.ticket, locked=s.id!==active||['DONE','STOPPED'].includes(s.status);
+ const s=current, c=s.config, t=s.ticket, locked=s.id!==active||['DONE','STOPPED','PATCH_READY'].includes(s.status);
  if(c.adopt){
   const health={BUSY:'在途',OVERDUE:'超时',LIMIT:'到达预算',PACED:'等待复核',DOWN:'调度中断',IDLE:'正在唤醒',READY:'就绪'};
   text('monitor89',`监控：${health[s.monitor89.state]||states[s.monitor89.state]} · 每 ${c.interval} 分钟在安全步骤复核目标 · 已复核 ${s.checkpoints?.length||0} 次`);
@@ -616,7 +642,7 @@ function render(data){
  $('learnBox').hidden=$('feedback').hidden||!c.journey;
  $('pause').hidden=locked||s.status!=='RUNNING';$('resume').hidden=locked||s.status!=='PAUSED'||!!s.pending;
  $('stop').hidden=locked||!!s.pending&&s.status!=='RECONCILE';text('stop',c.adopt?'结束接管':'结束项目');
- showFiles(s);$('download').disabled=patch?!s.result?.receipt?.exported:!s.draft;
+ showFiles(s);$('download').disabled=patch?!s.result?.receipt?.exported||!!c.patchPlan&&!readyPatch:!s.draft;
  for(const id of ['review','events','stats','policy','goalCheck'])$(id).replaceChildren();
  const policy=c.commandPolicy??s.commandPolicy;
  if(policy){
@@ -662,7 +688,7 @@ function render(data){
  if(s.rework)entry('stats','自动纠偏 · 已退回一次',s.rework.action);
  if(s.recoveries?.length)entry('stats','人工对账重验',`${s.recoveries.length} 条 · 未重发`);
  if(s.waitingForCheck)entry('stats','等待定时复核',clock(s.nextCheck));
- entry('policy','派发',c.authority==='confirm'?'每次派单先确认':'授权内自动推进');entry('policy','限制',c.limits||(c.target?'仅按冻结预设操作':'只处理提交的文本'));entry('policy','项目编号',s.id);
+ entry('policy','派发',c.authority==='confirm'?'每次派单先确认':'授权内自动推进');entry('policy','限制',c.patchPlan?'仅限本次任务，核验后自动导出补丁，未授权应用或合并':c.limits||(c.target?'仅按冻结预设操作':'只处理提交的文本'));entry('policy','项目编号',s.id);
 }
 async function poll(){
  if(saving||closed)return;const n=++revision;
@@ -745,7 +771,7 @@ for(const action of ['approve','accept','feedback','stop','pause','resume'])$(ac
 $('download').onclick=async()=>{
  const s=current,patch=s.config.target?.kind==='patch';
  const content=patch?s.preview:s.draft;
- if(!content||patch&&!s.result?.receipt?.exported)return;
+ if(!content||patch&&!s.result?.receipt?.exported||s.config.patchPlan&&s.status!=='PATCH_READY')return;
  if(patch){
   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(content));
   if(Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')!==s.result.receipt.resultSha)return error('补丁摘要不匹配，请核对本机记录。');

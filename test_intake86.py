@@ -115,7 +115,11 @@ class Driver:
                     obj = {"ask": "Which behavior?"}
         elif phase == "WORK":
             rows = c.get("toolResults", [])
-            if not rows:
+            if c.get("candidateMode"):
+                assert c["fixedTests"]["tests/test_value.py"]
+                obj = dict(candidate=[dict(path="other.py" if self.mode == "outside" else "demo/value.py",
+                                           old="1", new="2")], disclosure=dict(facts=[], unknowns=[]))
+            elif not rows:
                 obj = dict(tools=[dict(tool="read_source", path="demo/value.py")])
             elif rows[0]["tool"] == "read_source":
                 obj = dict(
@@ -149,8 +153,8 @@ class Driver:
         ), json.dumps(dict(tag=tag, **obj))
 
 
-@pytest.mark.parametrize("mode", ["missing", "unbound", "ignore", "false-pass", "stale-fix", "open", "resolved"])
-def test_ledger_worktree_gate(fresh, mode):
+@pytest.mark.parametrize("mode", ["missing", "unbound", "ignore", "false-pass", "stale-fix", "open", "resolved", "patch"])
+def test_ledger_worktree_gate(fresh, mode, monkeypatch):
     from copy import deepcopy
     import supervision81
     from supervise4 import digest
@@ -167,7 +171,9 @@ def test_ledger_worktree_gate(fresh, mode):
                 for tool in obj["tools"]:
                     if tool["tool"] == "replace_source":
                         tool.update(old="value = 2", new="value = 1 + 1")
-            if obj.get("worked") and not previous:
+            if previous and "candidate" in obj:
+                obj["candidate"][0].update(old="value = 2", new="value = 1 + 1")
+            if (obj.get("worked") or "candidate" in obj) and not previous:
                 if mode == "missing":
                     obj.pop("disclosure")
                 else:
@@ -201,7 +207,20 @@ def test_ledger_worktree_gate(fresh, mode):
             return sid, json.dumps(obj)
 
     m, repo = fresh
-    m.start(options(m, repo) | dict(criteria="return 2 from an expression"), None)
+    if mode == "patch":
+        import catalog812
+        import delegate814
+
+        monkeypatch.setattr(catalog812, "discover", lambda _: dict(models=["gpt-demo"]))
+        desk = delegate814.Desk(m)
+        desk.owner(dict(action="enable"))
+        m.select_repo(str(repo))
+        desk.execute("osas_prepare_task", dict(request_id="rework-01", goal="return 2",
+                                              criteria="return 2 from an expression"))
+        card = desk.panel()["patch"]
+        desk.owner(dict(action="startPatch", id=card["id"], pin=card["pin"]))
+    else:
+        m.start(options(m, repo) | dict(criteria="return 2 from an expression"), None)
     driver = LedgerDriver()
     if mode == "open":
         with patch("engines5.turn", driver):
@@ -217,6 +236,11 @@ def test_ledger_worktree_gate(fresh, mode):
     elif mode == "open":
         assert s["phase"] == "PLAN" and s["review"]["AC01"]["verdict"] == "REVISE"
         assert not s.get("ticket")
+    elif mode == "patch":
+        assert s["status"] == "PATCH_READY" and s["result"]["receipt"]["applied"] is False
+        assert len(s["testHistory"]) == 2 and len({r["draftSha"] for r in s["testHistory"]}) == 2
+        assert not any(e["kind"] == "owner" for e in s["events"])
+        assert "value = 1 + 1" in s["preview"]
     else:
         assert s["status"] == "OWNER" and s["ticket"]["kind"] == "execute", s["notice"]
         changed = deepcopy(s)

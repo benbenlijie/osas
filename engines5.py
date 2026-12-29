@@ -1,10 +1,12 @@
 """Alpha 5 text turns. Fixed local CLIs only. Input is always sent via stdin."""
 
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import re
+import selectors
 import shutil
 import signal
 import subprocess
@@ -187,46 +189,132 @@ class RequestGuard:
         return self.shutdown.is_set() or time.time() >= self.cutoff
 
 
-def invoke(argv, cwd, env, body, deadline, cancelled):
+REPLY_LIMIT = 4_000_000
+
+
+class CliFailure(ValueError):
+    """Only controller-defined labels and counters may cross the diagnostic boundary."""
+
+    def __init__(self, code, stage, **facts):
+        super().__init__(code)
+        self.facts = dict(stage=stage, code=code, **facts)
+
+
+def exit_facts(raw):
+    # A failed process never yields a receipt, even with a complete-looking message.
+    facts = dict(outputBytes=len(raw))
+    for line in io.BytesIO(raw):
+        try:
+            event = _codex_event(line)
+        except (ValueError, RecursionError):
+            continue
+        kind = event.get("type")
+        if kind in ("thread.started", "turn.started", "turn.failed", "turn.completed", "error"):
+            facts["lastEvent"] = kind
+        if kind not in ("error", "turn.failed"):
+            continue
+        error = event.get("error")
+        message = error.get("message") if isinstance(error, dict) else event.get("message")
+        if isinstance(message, str):
+            for pattern, hint in (
+                (r"unauthorized|authentication|\b401\b", "AUTH"),
+                (r"rate limit|quota|\b429\b", "RATE_LIMIT"),
+                (r"model.*(?:not supported|not found|unavailable)", "MODEL"),
+                (r"stream disconnected|connection|timed out|reconnecting|transport error", "TRANSPORT"),
+            ):
+                if re.search(pattern, message[:2048], re.I):
+                    facts["hint"] = hint
+                    break
+    return facts
+
+
+class OutputLimitError(ValueError):
+    def __init__(self, limit):
+        self.limit = limit
+        super().__init__(f"CLI_OUTPUT_LIMIT: more than {limit} bytes")
+
+
+def _chunks(proc, body, deadline, cancelled, limit):
+    """Drain stdout while writing stdin. A busy pipe must not postpone cancellation."""
+    pending = memoryview(body)
+    with selectors.DefaultSelector() as poll:
+        os.set_blocking(proc.stdout.fileno(), False)
+        poll.register(proc.stdout, selectors.EVENT_READ)
+        if pending:
+            os.set_blocking(proc.stdin.fileno(), False)
+            poll.register(proc.stdin, selectors.EVENT_WRITE)
+        else:
+            proc.stdin.close()
+        remaining = limit
+        while poll.get_map():
+            left = deadline - time.monotonic()
+            if left <= 0 or cancelled():
+                raise TimeoutError("INTERRUPTED")
+            for key, _ in poll.select(min(left, 0.25)):
+                try:
+                    if key.fileobj is proc.stdin:
+                        try:
+                            pending = pending[os.write(key.fd, pending[:65536]):]
+                        except BrokenPipeError:
+                            pending = pending[:0]
+                        if not pending:
+                            poll.unregister(key.fd)
+                            proc.stdin.close()
+                        continue
+                    size = 65536 if remaining is None else min(65536, remaining + 1)
+                    chunk = os.read(key.fd, size)
+                except BlockingIOError:
+                    continue
+                if not chunk:
+                    poll.unregister(key.fd)
+                    continue
+                if isinstance(cancelled, RequestGuard):
+                    cancelled.last_output = time.time()
+                if remaining is not None:
+                    remaining -= len(chunk)
+                    if remaining < 0:
+                        raise OutputLimitError(limit)
+                yield chunk
+
+
+def invoke(argv, cwd, env, body, deadline, cancelled, *, consume=None):
+    """Collect a bounded reply or pass a byte stream to a dedicated consumer."""
     if cancelled() or time.monotonic() >= deadline:
         raise TimeoutError("NOT_STARTED")
     proc = subprocess.Popen(
-        argv,
-        cwd=cwd,
-        env=env,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
+        argv, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, start_new_session=True,
     )
-    seen = 0
     finished = False
+    chunks = _chunks(proc, body, deadline, cancelled, REPLY_LIMIT if consume is None else None)
     try:
+        if consume is None:
+            out = io.BytesIO()
+            for chunk in chunks:
+                out.write(chunk)
+            result = out.getvalue()
+        else:
+            result = consume(chunks)
+            check(next(chunks, None) is None, "INCOMPLETE_CONSUMER")
+        # EOF may precede process exit. Continue observing both clocks.
         while True:
             left = deadline - time.monotonic()
             if left <= 0 or cancelled():
                 raise TimeoutError("INTERRUPTED")
             try:
-                raw, _ = proc.communicate(body, timeout=min(left, 0.5))
-            except subprocess.TimeoutExpired as exc:
-                # communicate retries expose cumulative stdout, not a fresh chunk.
-                size = len(exc.output or b"")
-                check(size <= 4_000_000, "CLI_EXIT")
-                if size > seen and isinstance(cancelled, RequestGuard):
-                    cancelled.last_output = time.time()
-                seen = size
-                body = None
+                proc.wait(timeout=min(left, 0.25))
+                break
+            except subprocess.TimeoutExpired:
                 continue
-            finished = True
-            if len(raw) > seen and isinstance(cancelled, RequestGuard):
-                cancelled.last_output = time.time()
-            if time.monotonic() >= deadline or cancelled():
-                raise TimeoutError("INTERRUPTED")
-            break
-        check(proc.returncode == 0 and len(raw) <= 4_000_000, "CLI_EXIT")
-        return raw
+        finished = True
+        if time.monotonic() >= deadline or cancelled():
+            raise TimeoutError("INTERRUPTED")
+        if proc.returncode:
+            facts = exit_facts(result) if consume is None else {}
+            raise CliFailure("CLI_EXIT", "process", exitCode=proc.returncode, **facts)
+        return result
     finally:
-        # A child may hold the pipe open after the CLI leader has exited.
+        chunks.close()
         if not finished:
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
@@ -243,7 +331,8 @@ def turn(folder, engine, model, sid, prompt, timeout, cancelled, *, tree_mode=Fa
     if sid:
         session_id(engine, sid)
     exe = shutil.which(engine)
-    check(exe and Path(exe).is_absolute(), "MISSING_ENGINE")
+    if not exe or not Path(exe).is_absolute():
+        raise CliFailure("MISSING_ENGINE", "preflight")
     until = time.monotonic() + timeout
     env = os.environ.copy()
     env["OSAS_INTERNAL_AGENT"] = "1"
@@ -288,7 +377,10 @@ def turn(folder, engine, model, sid, prompt, timeout, cancelled, *, tree_mode=Fa
         # A managed Codex must never call its own controller via a registered MCP server.
         import agent8
 
-        argv.extend(agent8.settings())
+        try:
+            argv.extend(agent8.settings())
+        except (ValueError, OSError, TypeError, AttributeError):
+            raise CliFailure("CLI_CONFIG", "preflight") from None
         if private_handoff:
             check(tree_mode and sid, "INVALID_HANDOFF")
             argv += ["--cd", str(folder)]
@@ -347,5 +439,22 @@ def turn(folder, engine, model, sid, prompt, timeout, cancelled, *, tree_mode=Fa
         ]
         if sid:
             argv += ["--resume", sid]
-    raw = invoke(argv, folder, env, prompt.encode(), until, cancelled)
-    return parse(engine, raw, sid)
+    try:
+        raw = invoke(argv, folder, env, prompt.encode(), until, cancelled)
+    except TimeoutError:
+        raise
+    except OSError as exc:
+        raise CliFailure("CLI_IO", "process", errno=exc.errno) from None
+    try:
+        return parse(engine, raw, sid)
+    except CodexStreamError:
+        raise
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError) as exc:
+        code = "INVALID_REPLY"
+        if not raw.strip():
+            code = "EMPTY_REPLY"
+        elif str(exc) in ("SESSION_MISMATCH", "恢复线程不符", "线程 UUID 无效", "BAD_SESSION"):
+            code = "SESSION_MISMATCH"
+        elif isinstance(exc, json.JSONDecodeError) or str(exc) == "INVALID_CODEX_JSONL":
+            code = "INVALID_JSON"
+        raise CliFailure(code, "parse", outputBytes=len(raw)) from None

@@ -66,7 +66,7 @@ class Watches:
             page = response.get("result", {})
             left = end - asyncio.get_running_loop().time()
             if (not response["ok"] or page["items"] or left <= 0 or page["needs_owner"]
-                    or page["status"] in ("DONE", "STOPPED")):
+                    or page["status"] in ("DONE", "STOPPED", "PATCH_READY")):
                 return response
             await asyncio.sleep(min(left, 1))
 

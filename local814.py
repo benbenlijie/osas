@@ -44,6 +44,16 @@ TOOLS = {
         "If notifications are unsupported use osas_get_events with after and wait_seconds instead.",
     ),
     "osas_unsubscribe": (PROJECT, "Stop watching this project on this connection, not the project itself."),
+    "osas_prepare_task": (
+        dict(request_id=str, goal=str, criteria=""),
+        "Prepare one unpaid patch proposal. The Owner selects the repository and approves locally. "
+        "Use a stable 8-64 character ASCII request_id. Never retry with a new id on uncertainty.",
+    ),
+    "osas_get_task": (dict(request_id=str), "Poll a patch task by request_id. PATCH_READY means exported only."),
+    "osas_request_change": (
+        dict(request_id=str, reason=str),
+        "Request a pause for Owner review of a running patch task. No permission or budget change.",
+    ),
     "osas_submit_task": (
         {"request_id": str, "goal": str, "criteria": "", "grant_id": ""},
         "Submit a task. Without a grant this is an unpaid draft for owner review. With an explicitly "
@@ -64,7 +74,7 @@ TOOLS = {
     "osas_resume": (CONTROL, "Continue an MCP pause only if can_resume is true. May incur additional costs."),
 }
 SESSION_TOOLS = {"osas_subscribe", "osas_unsubscribe"}
-WRITES = SESSION_TOOLS | {"osas_submit_task", "osas_message_supervisor", "osas_pause", "osas_resume"}
+WRITES = SESSION_TOOLS | {"osas_prepare_task", "osas_request_change", "osas_submit_task", "osas_message_supervisor", "osas_pause", "osas_resume"}
 
 
 def arguments(tool, supplied):
@@ -185,6 +195,8 @@ class Request(socketserver.StreamRequestHandler):
 
 
 PUBLIC_ERRORS = {
+    "请核对任务编号或待办状态",
+    "当前无法申请变更",
     "请检查请求编号、目标和验收条件格式",
     "request conflict",
     "本地操作期间不可暂停",

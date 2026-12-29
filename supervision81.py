@@ -235,6 +235,17 @@ def prompt(s, phase, context, ins):
             + "\n"
             + REPORTING_RULE
         )
+        if c.get("candidateMode"):
+            context["roleBoundary"] += (
+                "\nexecutor=main 指 Main 独自编写修改候选，两个模型均只读。控制器不生成代码，"
+                "仅校验并应用候选到已授权独立工作树、执行固定测试。复核须依据真实差异和测试回执。"
+            )
+        elif c.get("treeWrite"):
+            context["roleBoundary"] += (
+                "\n工作树模式中 executor=main 指 main 负责实现，决定每一处修改、编写精确替换内容并发起测试请求。"
+                "OSAS 控制器是执行这些请求的工具，负责校验授权、写入专属工作树和运行固定测试，不生成代码。"
+                "所有模型 CLI 保持只读。仅有建议或候选文本不算执行，核查时须对照控制器工具记录、实际差异和测试回执。"
+            )
     if s["decisions"] and phase == "SURVEY":
         context["clarifications"] = [d["answer"] for d in s["decisions"] if d["answer"]]
     if s.get("route"):
@@ -294,7 +305,7 @@ def prompt(s, phase, context, ins):
         ins[phase] += (
             " 以当前验收条件、独立证据及整稿为准，检验业务效果与反例，不因通过测试或已有产量就放行；如有缺陷说明最小修正和复测办法，交 main 执行。"
         )
-    elif phase == "WORK" and c.get("treeWrite"):
+    elif phase == "WORK" and c.get("treeWrite") and not c.get("candidateMode"):
         ins[phase] += (
             " CLI 只读不代表控制器不可执行：只提出上述结构化操作请求，实际文件写入及测试由 OSAS 在已授权的工作树完成，禁止自行运行命令。"
         )
@@ -593,7 +604,7 @@ def execution_state(s, now, request_phase=None):
     status = s["status"]
     if request_phase:
         action = request_phase
-    elif status in ("STOPPED", "DONE"):
+    elif status in ("STOPPED", "DONE", "PATCH_READY"):
         action = status
     elif status == "RECONCILE" or s.get("uncertain"):
         action = "RECONCILE"

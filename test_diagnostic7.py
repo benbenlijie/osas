@@ -102,3 +102,48 @@ def test_mixed_events_reconcile_without_resend_or_implicit_recovery():
             with pytest.raises(ValueError):
                 restored.control(s["id"], action)
         assert turn.call_count == 1
+
+
+@pytest.mark.parametrize("raw,code", [
+    (b"", "EMPTY_REPLY"),
+    (b"not-json", "INVALID_JSON"),
+    (b'{"type":"unexpected"}', "INVALID_REPLY"),
+    (wire(stream(str(uuid.uuid4()))[:1]), "SESSION_MISMATCH"),
+])
+def test_parse_failure_has_only_safe_counters(tmp_path, raw, code):
+    with (
+        patch("engines5.shutil.which", return_value="/fake/codex"),
+        patch("agent8.settings", return_value=[]),
+        patch("engines5.invoke", return_value=raw),
+        pytest.raises(engines5.CliFailure) as error,
+    ):
+        engines5.turn(tmp_path, "codex", "demo", str(uuid.uuid4()), "private", 1, lambda: False)
+    assert error.value.facts == dict(stage="parse", code=code, outputBytes=len(raw))
+
+
+def test_nonzero_exit_reports_only_classification(tmp_path):
+    import sys
+    import time
+
+    body = wire([dict(type="thread.started", thread_id="private"),
+                 dict(type="turn.failed", error=dict(message="stream disconnected private-detail"))])
+    with pytest.raises(engines5.CliFailure) as error:
+        engines5.invoke([sys.executable, "-IBc", "import sys;sys.stdout.buffer.write(sys.stdin.buffer.read());sys.exit(7)"],
+                        tmp_path, {}, body, time.monotonic()+5, lambda: False)
+    assert error.value.facts == dict(stage="process", code="CLI_EXIT", exitCode=7, outputBytes=len(body),
+                                    lastEvent="turn.failed", hint="TRANSPORT")
+    assert "private" not in repr(error.value)
+
+
+@pytest.mark.parametrize("case", ["missing", "config", "io"])
+def test_cli_setup_failures_are_sanitized(tmp_path, case):
+    with (
+        patch("engines5.shutil.which", return_value=None if case == "missing" else "/fake/codex"),
+        patch("agent8.settings", side_effect=ValueError("private") if case == "config" else None, return_value=[]),
+        patch("engines5.invoke", side_effect=OSError(13, "private")) as invoke,
+        pytest.raises(engines5.CliFailure) as error,
+    ):
+        engines5.turn(tmp_path, "codex", "demo", None, "private", 1, lambda: False)
+    assert "private" not in repr(error.value.facts)
+    assert error.value.facts["code"] == {"missing":"MISSING_ENGINE", "config":"CLI_CONFIG", "io":"CLI_IO"}[case]
+    assert invoke.call_count == int(case == "io")

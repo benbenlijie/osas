@@ -1,6 +1,6 @@
 """CLI model discovery only: no prompts, account enumeration or project arguments."""
 
-import json
+import codecs
 import os
 import re
 import shutil
@@ -11,7 +11,8 @@ import time
 from pathlib import Path
 
 import engines5
-from modelids812 import candidates
+from catalogstream import codex_models
+from modelids812 import add_model
 
 
 COMMANDS = {
@@ -21,25 +22,46 @@ COMMANDS = {
 }
 
 
-def parse(engine, raw):
-    text = raw.decode("utf-8")
+def _lines(chunks):
+    # A malformed line cannot make us accumulate the entire CLI output.
+    line = ""
+    for chunk in codecs.iterdecode(chunks, "utf-8"):
+        pieces = chunk.split("\n")
+        for i, piece in enumerate(pieces):
+            if line is not None:
+                line = line + piece if len(line) + len(piece) <= 65536 else None
+            if i < len(pieces) - 1:
+                if line is not None:
+                    yield line.rstrip("\r")
+                line = ""
+    if line:
+        yield line
+
+
+def read_models(engine, chunks):
     if engine == "codex":
-        rows = json.loads(text)["models"]
-        return candidates(
-            engine,
-            [
-                r.get("slug")
-                for r in rows
-                if isinstance(r, dict)
-                and r.get("visibility") == "list"
-                and r.get("supported_in_api") is not False
-            ],
-        )
-    if engine == "opencode":
-        return candidates(engine, text.splitlines())
-    # Claude Code has no complete list command. Only show aliases documented by this CLI.
-    match = re.search(r"^\s*--model\s+<model>(.*?)(?=\n\s*-|\Z)", text, re.M | re.S)
-    return candidates(engine, re.findall(r"['\"]([a-z0-9-]+)['\"]", match[1]) if match else [])
+        return codex_models(chunks)
+    models = {}
+    aliases = False
+    done = False
+    for line in _lines(chunks):
+        if engine == "opencode":
+            add_model(models, engine, line)
+        elif not done:
+            # Claude only documents aliases in the --model section of its help.
+            if aliases and line.lstrip().startswith("-"):
+                done = True
+                continue
+            if not aliases:
+                aliases = bool(re.match(r"^\s*--model\s+<model>", line))
+            if aliases:
+                for alias in re.findall(r"""['"]([a-z0-9-]+)['"]""", line):
+                    add_model(models, engine, alias)
+    return list(models)
+
+
+def parse(engine, raw):
+    return read_models(engine, (raw[i:i+65536] for i in range(0, len(raw), 65536)))
 
 
 def discover(engine):
@@ -70,10 +92,10 @@ def discover(engine):
     )
     try:
         with tempfile.TemporaryDirectory() as tmp:
-            raw = engines5.invoke(
-                [exe, *COMMANDS[engine]], Path(tmp), env, b"", time.monotonic() + 10, lambda: False
+            models = engines5.invoke(
+                [exe, *COMMANDS[engine]], Path(tmp), env, b"", time.monotonic() + 10, lambda: False,
+                consume=lambda chunks: read_models(engine, chunks),
             )
-        models = parse(engine, raw)
         if models:
             source = {
                 "codex": "Codex 模型目录",
@@ -81,7 +103,12 @@ def discover(engine):
                 "claude": "Claude CLI 帮助中的别名（非完整列表）",
             }
             return dict(models=models, source=source[engine])
-    except (OSError, ValueError, KeyError, TypeError, RecursionError, subprocess.SubprocessError):
+    except TimeoutError:
+        return dict(models=[], source="模型目录查询超时，可刷新或手填")
+    except (ValueError, RecursionError) as exc:
+        reason = "CLI 退出异常" if str(exc) == "CLI_EXIT" else "模型目录格式无效"
+        return dict(models=[], source=reason + "，可刷新或手填")
+    except (OSError, KeyError, TypeError, subprocess.SubprocessError):
         pass
     return dict(models=[], source="未取得模型列表，可刷新或手填")
 

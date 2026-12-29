@@ -45,8 +45,9 @@ def test_catalog_timeout_cache_and_fixed_arguments(monkeypatch):
     calls = []
     monkeypatch.setattr(catalog812.shutil, "which", lambda e: "/fake/" + e)
 
-    def invoke(argv, cwd, env, body, *args):
+    def invoke(argv, cwd, env, body, *args, consume):
         calls.append(argv)
+        assert callable(consume)
         assert cwd.is_dir() and cwd != Path.cwd() and body == b"" and "CODEX_THREAD_ID" not in env
         raise TimeoutError("private path not for page")
 
@@ -365,3 +366,74 @@ def test_previous_opt_in_summary_and_tamper(fresh):  # noqa: F811
     result814 = checkup812.previous("8.14")
     assert "这是 8.14 的只读报告" in str(result814)
     assert file814.read_bytes() == before814 and "id" not in result814
+
+
+def test_large_catalog_streams_past_both_old_caps(tmp_path):
+    import sys
+    import time
+    import tracemalloc
+
+    script = """
+import sys
+write = sys.stdout.buffer.write
+write(b'{"models":[{"slug":"first","visibility":"list","metadata":"')
+for _ in range(512):
+    write(b'x' * 65536)
+write(b'"},{"slug":"last","visibility":"list"}]}')
+"""
+    tracing = tracemalloc.is_tracing()
+    if not tracing:
+        tracemalloc.start()
+    try:
+        result = engines5.invoke(
+            [sys.executable, "-IBc", script], tmp_path, {}, b"", time.monotonic() + 10,
+            lambda: False, consume=lambda chunks: catalog812.read_models("codex", chunks),
+        )
+        assert result == ["first", "last"]
+        if not tracing:
+            assert tracemalloc.get_traced_memory()[1] < 4_000_000
+    finally:
+        if not tracing:
+            tracemalloc.stop()
+
+
+def test_catalog_unicode_escapes_and_nested_fields_across_chunks():
+    data = {"metadata": {"models": [{"slug": "nested", "visibility": "list"}]}, "models": [
+        {"description": '中\\"}\n', "nested": {"slug": "wrong"}, "slug": "gpt-demo", "visibility": "list"},
+        {"slug": "no", "supported_in_api": False, "visibility": "list"},
+        {"slug": "no", "visibility": "hidden"},
+        {"slug": "gpt-demo", "visibility": "list"}, None, 3.5e-20]}
+    raw = json.dumps(data, ensure_ascii=False).encode().replace(b"gpt-", b"gpt\\u002d")
+    for n in (1, 2, 3, 11, 128):
+        assert catalog812.read_models("codex", (raw[i:i+n] for i in range(0, len(raw), n))) == ["gpt-demo"]
+    assert catalog812.read_models("opencode", [b"x" * 65536, b"x\np/m\r", b"\np/m\nq/f"]) == ["p/m", "q/f"]
+    assert catalog812.read_models("claude", [b"--model <mo", b"del>\n 'sonnet'\n--other 'bad'"]) == ["sonnet"]
+
+
+@pytest.mark.parametrize("suffix", [b"", b"]}garbage", b',{"bad":"\\q"}]}', b",]}", b"]}", b"]}{}"])
+def test_catalog_never_returns_partial_results(suffix):
+    raw = b'{"models":[{"slug":"ok","visibility":"list"}'
+    if suffix == b"]}":
+        assert catalog812.parse("codex", raw + suffix) == ["ok"]
+    else:
+        with pytest.raises(ValueError):
+            catalog812.parse("codex", raw + suffix)
+
+
+def test_discovery_rejects_nonzero_exit_and_truncation(tmp_path, monkeypatch):
+    import sys
+
+    monkeypatch.setattr(catalog812.shutil, "which", lambda _: sys.executable)
+    script = """import sys
+sys.stdout.write('{"models":[{"slug":"ok","visibility":"list","info":"')
+for _ in range(160):
+    sys.stdout.write('x' * 65536)
+"""
+    monkeypatch.setitem(catalog812.COMMANDS, "codex", ["-IBc", script])
+    assert "格式无效" in catalog812.discover("codex")["source"]
+    script += """sys.stdout.write('"}]}')"""
+    monkeypatch.setitem(catalog812.COMMANDS, "codex", ["-IBc", script])
+    assert catalog812.discover("codex")["models"] == ["ok"]
+    monkeypatch.setitem(catalog812.COMMANDS, "codex", ["-IBc", script + ";sys.exit(2)"])
+    failed = catalog812.discover("codex")
+    assert not failed["models"] and "退出异常" in failed["source"]

@@ -11,6 +11,7 @@ import events815
 import reserve815
 import inbox812
 import project5
+import patchtask
 import sessions814
 import supervision81
 import submission814
@@ -20,11 +21,13 @@ from supervise4 import digest
 class Desk:
     def __init__(self, manager):
         self.manager = manager
+        self.patches = patchtask.Proposals(self)
         self.enabled = False
         self.epoch = secrets.token_hex(16)
         self.grant = self.draft = self.manage = self.paused = None
 
     def expire(self):
+        self.patches.expire()
         m = self.manager
         current = m.projects.get(m.active)
         if self.grant and (
@@ -47,6 +50,7 @@ class Desk:
             return dict(
                 enabled=self.enabled,
                 draft=copy.deepcopy(self.draft),
+                patch=self.patches.panel(),
                 manage=self.manage,
                 grant=self.grant["summary"].copy() if self.grant else None,
             )
@@ -61,11 +65,14 @@ class Desk:
             if action in ("enable", "disable"):
                 self.enabled = action == "enable"
                 if not self.enabled:
+                    self.patches.finish("CANCELLED")
                     self.epoch = secrets.token_hex(16)
                     self.grant = self.draft = self.manage = self.paused = None
             else:
                 check(self.enabled, "请先开启 MCP")
-                if action == "revoke":
+                if action in ("startPatch", "rejectPatch", "revisePatch"):
+                    self.patches.decide(data)
+                elif action == "revoke":
                     self.grant = self.manage = self.paused = None
                 elif action == "manage":
                     check(data["id"] and data["id"] == m.active and not m.target, "请选择当前非预设项目")
@@ -77,7 +84,7 @@ class Desk:
                     self.draft = None
                 elif action in ("grant", "approve"):
                     check(
-                        not m.target
+                        not m.target and not self.patches.pending
                         and m.active == data["previous"]
                         and not self.grant
                         and (not m.active or m.projects[m.active]["status"] in project5.TERMINAL),
@@ -247,6 +254,7 @@ class Desk:
         for s in m.projects.values():
             if submission814.replay(s.get("submission814"), task):
                 return self.describe(s)
+        check(not self.patches.pending and task["request_id"] not in self.patches.history, "已有待办或当前为预设模式")
         if submission814.replay(self.draft, task):
             return dict(status="AWAITING_OWNER", request_id=task["request_id"])
         check(not self.draft and not m.target, "已有待办或当前为预设模式")
@@ -395,6 +403,8 @@ class Desk:
                         for s in projects[offset : offset + 25]
                     ],
                 )
+            if tool in ("osas_prepare_task", "osas_get_task", "osas_request_change"):
+                return self.patches.handle(tool, args)
             if tool == "osas_submit_task":
                 return self.submit(args)
             job = args["project_id"]
@@ -419,7 +429,7 @@ class Desk:
                 row = next((r for r in s.get("inbox", []) if r["id"] == key), None)
                 check(row, "未找到该消息")
                 status = "ANSWERED" if "answer" in row else "SENT" if "tag" in row else "QUEUED"
-                if status != "ANSWERED" and s["status"] in ("RECONCILE", "STOPPED", "DONE"):
+                if status != "ANSWERED" and s["status"] in ("RECONCILE", "STOPPED", "DONE", "PATCH_READY"):
                     status = "UNCONFIRMED" if "tag" in row else "NOT_SENT"
                 return dict(
                     request_id=rid, status=status, answer=row.get("answer"), project_status=s["status"]

@@ -57,7 +57,7 @@ def test_stdio_and_shared_controller(desk):
         async with stdio_client(params) as streams, ClientSession(*streams) as client:
             await client.initialize()
             tools = (await client.list_tools()).tools
-            assert {t.name for t in tools} == set(local814.TOOLS) and len(tools) == 12
+            assert {t.name for t in tools} == set(local814.TOOLS) and len(tools) == 15
             assert all(t.inputSchema["additionalProperties"] is False for t in tools)
             assert all(t.annotations.readOnlyHint == (t.name not in local814.WRITES) for t in tools)
 
@@ -72,6 +72,11 @@ def test_stdio_and_shared_controller(desk):
             await call("list_projects", False)
             desk.owner(dict(action="enable"))
             assert not (await call("list_projects"))["projects"]
+            patch = dict(request_id="patch-stdio", goal="demo")
+            assert (await call("prepare_task", **patch))["status"] == "SELECT_REPOSITORY"
+            await call("prepare_task", False, **patch, grant_id="forbidden")
+            desk.owner(dict(action="rejectPatch", id=patch["request_id"]))
+            assert (await call("get_task", request_id=patch["request_id"]))["status"] == "REJECTED"
             for extra in [
                 dict(consent=True),
                 dict(maxCalls=123),

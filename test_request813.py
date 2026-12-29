@@ -211,3 +211,36 @@ def test_request_form_and_dashboard(controller, monkeypatch):
         release.set()
         server.shutdown()
         server.server_close()
+
+
+def test_cli_reply_limit_and_full_duplex(tmp_path):
+    def run(script, body=b""):
+        return engines5.invoke([sys.executable, "-IBc", script], tmp_path, {}, body,
+                               time.monotonic() + 10, lambda: False)
+
+    body = b"z" * 200_000
+    raw = run("import sys; sys.stdout.buffer.write(b'x'*3800000); "
+              "sys.stdout.buffer.write(sys.stdin.buffer.read())", body)
+    assert len(raw) == engines5.REPLY_LIMIT and raw.endswith(body)
+    with pytest.raises(engines5.OutputLimitError, match="4000000"):
+        run("import os,sys,time; open('pid','x').write(str(os.getpid())); "
+            "sys.stdout.buffer.write(b'x'*4000001); sys.stdout.flush(); time.sleep(20)")
+    with pytest.raises(ProcessLookupError):
+        os.kill(int((tmp_path / "pid").read_text()), 0)
+    with pytest.raises(ValueError, match="CLI_EXIT"):
+        run("import sys; print('partial'); sys.exit(2)")
+
+
+def test_cli_deadline_after_output_closed(tmp_path):
+    with pytest.raises(TimeoutError, match="INTERRUPTED"):
+        engines5.invoke([sys.executable, "-IBc", "import os,time; os.close(1); time.sleep(20)"],
+                        tmp_path, {}, b"", time.monotonic() + 0.5, lambda: False)
+
+
+def test_output_limit_requires_reconciliation(controller):
+    controller.start(FORM, None)
+    with patch("engines5.turn", side_effect=engines5.OutputLimitError(engines5.REPLY_LIMIT)) as turn:
+        assert controller.step() and not controller.step()
+    state = controller.view()["project"]
+    assert state["status"] == "RECONCILE" and state["pending"] and not state["receipts"]
+    assert "4000000" in state["notice"] and turn.call_count == 1

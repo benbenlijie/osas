@@ -40,6 +40,7 @@ import replay71
 import recovery84
 import remedy84
 import targets6
+import taskplan
 import trial6
 import watch85
 import timing813
@@ -54,7 +55,7 @@ from transport import safe
 
 APPROVAL_SECONDS = 10 * 60
 STATE_VERSION = "8.15"
-TERMINAL = {"DONE", "STOPPED"}
+TERMINAL = {"DONE", "STOPPED", "PATCH_READY"}
 PHASE = {
     "MESSAGE": "Supervisor 答疑",
     "ADOPT": "原 Supervisor 交接与校准",
@@ -154,7 +155,7 @@ def prompt(s, phase, tag, *, available=None):
         review=s["review"],
     )
     tree = c.get("treeWrite")
-    developer = tree and phase == "WORK"
+    developer = tree and phase == "WORK" and not c.get("candidateMode")
     if c.get("adopt") and phase not in ("READY", "ACK", "WORK"):
         context["supervisorBoundary"] = takeover89.BOUNDARY
         context["handoff"] = s["handoff89"]
@@ -163,7 +164,7 @@ def prompt(s, phase, tag, *, available=None):
         + ("Main Agent" if phase in ("READY", "ACK", "WORK") else "Supervisor")
         + "。"
         + (
-            "你是直接操作工作树的编程 Agent。调用 OSAS 工具的唯一协议是回复一条 JSON，由控制器执行并把真实结果回传本会话，不要尝试调用 CLI 自带工具。禁止 shell、子代理、外部服务和 Git 写操作。"
+            "你是负责生成结构化修改候选的 Main。CLI 保持只读，你只输出 JSON。独立的 OSAS 控制器按已冻结的文件、操作与测试范围校验请求，执行后返回真实回执。禁止直接访问文件或使用 CLI 自带工具。禁止 shell、子代理、外部服务和 Git 写操作。"
             if developer
             else "仅输出文本，禁止工具、命令、文件访问、外部操作和子代理。不得假装已执行、上线或测试。"
         )
@@ -255,49 +256,63 @@ def prompt(s, phase, tag, *, available=None):
                 context["verifiedDiff"] = patch7.build_patch(
                     target["files"], c["original"], s["draft"], worktree=True
                 )["patch"]
-        context["controllerTools"] = (
-            "已完成工作树和测试隔离环境自检。CLI 始终只读；实际操作只由独立 OSAS 控制器执行，不需要 CLI 内置工具或可写权限。WORK 只需提交带 tag 的 JSON tools 数组，控制器执行后在下一轮返回结果。"
-        )
-        policy = c.get("commandPolicy")
-        if policy:
-            context["commandPolicy"] = {
-                k: policy[k]
-                for k in ("enabled", "max_seconds", "max_output", "max_calls", "network")
-            }
-        instructions["READY"] = (
-            '仅确认 Main Agent 角色，当前轮不操作文件。下一步先接单，WORK 才可发 JSON 工具请求。只回 JSON {"ready":true}。'
-        )
-        instructions["ACK"] = (
-            '本轮只核对 assignment 是否在授权文件和任务边界内。ACK 不执行任务，也不承诺成功。后续 WORK 通过控制器 JSON tools 协议读写、测试，CLI 只读不是阻塞。不越界则只回 JSON {"ack":"逐字复制 assignment.id"}。'
-        )
-        instructions["PLAN"] += (
-            " 要求 Main 在 WORK 阶段实际读取、精确修改工作树源码并运行固定测试。不得让它用文本代交、提交、合并或改变授权。"
-        )
-        instructions["WORK"] = (
-            "当前使用 OSAS 原生 JSON 工具协议（不是 CLI 的工具列表），工具已就绪。每轮只回一个对象，控制器自动执行 tools 并由 toolResults 返回结果。"
-            '第一次批量读实际文件，例 {"tools":[{"tool":"read_source","path":"a.py"},{"tool":"read_source","path":"test_a.py"}]}。'
-            '第二次根据返回的 result.sha 和 content 发出修改请求，例如 {"tools":[{"tool":"replace_source","path":"a.py","before":"完整64位sha","old":"原子串","new":"新子串"},{"tool":"run_tests"}]}。'
-            '每批1至8个工具。每个文件尽量一次替换，多个文件可同批。最后一次编辑后必须运行 run_tests。收到真实结果且确实修改后再回 {"worked":true} 交给监督复核。'
-            "你已在专属 Git worktree。先 read_source 读取每个相关文件，取 sha；"
-            "用 replace_source(path,before=最新sha,old=精确唯一原文,new=替换内容) 真正写入授权文件，"
-            "若同一链接或短语在文档中出现多次，old 必须包含足够的唯一下下文，不能只传裸链接；"
-            "保留已有功能、测试和断言。每次修改后使用新 sha。最终必须调用 run_tests()。测试入口不得删除或跳过，不得伪造结果。"
-            '列清单可用 {"tool":"list_sources"}。测试基于当前工作树所有源码的只读副本，私有可写 /tmp。'
-        )
-        if c.get("commandPolicy", {}).get("enabled"):
-            instructions["WORK"] += (
-                "动态命令已授权但须逐次 Owner 批准：如需运行命令，必须单独提交一批 "
-                '{"tools":[{"tool":"run_command","argv":["程序","参数"],"cwd":"可选相对目录","seconds":可选整数}]}；'
-                "run_command 必须单独成批，不能与其他工具同批；命令在只读快照沙箱中执行，默认网络受限，"
-                "不会修改工作树，批准、拒绝、超时或失败都在 toolResults 返回。文件仍只能通过上述文件工具修改。"
-            )
+        if c.get("candidateMode"):
+            context["candidateMode"] = "Main 的 CLI 保持只读，仅编写文本候选。OSAS 控制器校验后在授权独立工作树应用并运行固定测试。"
+            instructions["READY"] = '确认只读候选作者角色。只回 JSON {"ready":true}。'
+            instructions["ACK"] = '只确认 assignment 的代码候选编写范围，验证由控制器负责。只回 JSON {"ack":"逐字复制 assignment.id"}。'
+            instructions["PLAN"] += " 只派给 Main 编写文本修改候选，注明控制器负责应用与验证。不要要求 Main 操作工具或自行执行。"
+            if phase == "WORK":
+                context["editable"] = s["draft"] or c["original"]
+                context["fixedTests"] = {n: available[n] for n in target["suite"].split(",")}
+                instructions["WORK"] = (
+                    "根据 assignment 编写修改候选。每个需改的 editable 路径只列一次，old 必须是当前文本中唯一的非空原文，new 为替换文本。"
+                    "保留测试和断言，不得伪造执行结果。仅回复 JSON "
+                    '{"candidate":[{"path":"路径","old":"精确原文","new":"替换文本"}],"disclosure":{"facts":[],"unknowns":[]}}。'
+                )
         else:
-            instructions["WORK"] += " 不可执行其他命令。"
-        instructions["WORK"] += (
-            '不要回传文件内容、diff、解释或进度，结束只回 JSON {"worked":true}。工具错误则停止说明阻塞。'
-        )
+            context["controllerTools"] = (
+                "已完成工作树和测试隔离环境自检。CLI 始终只读；实际操作只由独立 OSAS 控制器执行，不需要 CLI 内置工具或可写权限。WORK 只需提交带 tag 的 JSON tools 数组，控制器执行后在下一轮返回结果。"
+            )
+            policy = c.get("commandPolicy")
+            if policy:
+                context["commandPolicy"] = {
+                    k: policy[k]
+                    for k in ("enabled", "max_seconds", "max_output", "max_calls", "network")
+                }
+            instructions["READY"] = (
+                '仅确认 Main Agent 角色，当前轮不操作文件。下一步先接单，WORK 才可发 JSON 工具请求。只回 JSON {"ready":true}。'
+            )
+            instructions["ACK"] = (
+                '本轮只核对 assignment 是否在授权文件和任务边界内。ACK 不执行任务，也不承诺成功。后续 WORK 通过控制器 JSON tools 协议读写、测试，CLI 只读不是阻塞。不越界则只回 JSON {"ack":"逐字复制 assignment.id"}。'
+            )
+            instructions["PLAN"] += (
+                " 要求 Main 在 WORK 阶段提交结构化的读取、精确替换和固定测试请求。CLI 保持只读，只有 OSAS 控制器可按冻结清单执行。以实际工具回执判断结果，不得用文字代交、提交、合并或改变授权。"
+            )
+            instructions["WORK"] = (
+                "当前使用 OSAS 原生 JSON 工具协议（不是 CLI 的工具列表），工具已就绪。每轮只回一个对象，控制器自动执行 tools 并由 toolResults 返回结果。"
+                '第一次批量读实际文件，例 {"tools":[{"tool":"read_source","path":"a.py"},{"tool":"read_source","path":"test_a.py"}]}。'
+                '第二次根据返回的 result.sha 和 content 发出修改请求，例如 {"tools":[{"tool":"replace_source","path":"a.py","before":"完整64位sha","old":"原子串","new":"新子串"},{"tool":"run_tests"}]}。'
+                '每批1至8个工具。每个文件尽量一次替换，多个文件可同批。最后一次编辑后必须运行 run_tests。收到真实结果且确实修改后再回 {"worked":true} 交给监督复核。'
+                "专属 Git 工作树由控制器管理。先用 read_source 请求每个相关文件，取 sha；"
+                "用 replace_source(path,before=最新sha,old=精确唯一原文,new=替换内容) 提交替换候选，"
+                "若同一链接或短语在文档中出现多次，old 必须包含足够的唯一上下文，不能只传裸链接；"
+                "保留已有功能、测试和断言。每次修改后使用新 sha。最终必须调用 run_tests()。测试入口不得删除或跳过，不得伪造结果。"
+                '列清单可用 {"tool":"list_sources"}。测试基于当前工作树所有源码的只读副本，私有可写 /tmp。'
+            )
+            if c.get("commandPolicy", {}).get("enabled"):
+                instructions["WORK"] += (
+                    "动态命令已授权但须逐次 Owner 批准：如需运行命令，必须单独提交一批 "
+                    '{"tools":[{"tool":"run_command","argv":["程序","参数"],"cwd":"可选相对目录","seconds":可选整数}]}；'
+                    "run_command 必须单独成批，不能与其他工具同批；命令在只读快照沙箱中执行，默认网络受限，"
+                    "不会修改工作树，批准、拒绝、超时或失败都在 toolResults 返回。文件仍只能通过上述文件工具修改。"
+                )
+            else:
+                instructions["WORK"] += " 不可执行其他命令。"
+            instructions["WORK"] += (
+                '不要回传文件内容、diff、解释或进度，结束只回 JSON {"worked":true}。工具错误则停止说明阻塞。'
+            )
         instructions["REVIEW"] += (
-            " 主控已实际编辑分支，请审核 verifiedDiff、工具回执、当前文件和独立测试结果，不以工具成功代替验收。"
+            " 请对照 Main 提交的修改请求、控制器工具回执、verifiedDiff、当前文件和独立测试结果，不以工具成功代替验收。"
         )
     if c.get("evidenceLedger"):
         state = s.get("evidenceLedger")
@@ -425,6 +440,12 @@ def request_operation(s):
         ask(s, "question", "候选无变化、格式或语法检查失败。尚未执行；请说明修改要求。")
         return
     s["phase"] = "GATE"
+    if s["config"].get("patchPlan"):
+        now = time.time()
+        s["patchGate"] = dict(kind="execute", id=secrets.token_hex(12), proposal=targets6.proposal(s),
+                              issuedAt=now, expiresAt=min(s["deadline"], now + APPROVAL_SECONDS))
+        log(s, "gate", "监督复核完成，等待按本次任务授权核验并导出补丁。")
+        return
     if s["config"]["target"]["kind"] == "patch":
         if s["config"].get("treeWrite"):
             ask(s, "execute", "改动已在专属工作树，请核对文件、工具记录和测试。仅批准导出，不提交、不合并。")
@@ -438,6 +459,38 @@ def request_operation(s):
         issuedAt=issued,
         expiresAt=min(s["deadline"], issued + s["config"]["approvalSeconds"]),
     )
+
+
+def candidate_batch(s, reply, tag):
+    """Validate the entire proposal before allowing the first worktree operation."""
+    from job6 import sha
+
+    obj = json.loads(reply, object_pairs_hook=unique_fields)
+    check(type(obj) is dict and obj.pop("tag", None) == tag, "候选回执过期")
+    if set(obj) == {"ask"}:
+        return None, None
+    c = s["config"]
+    current = s["draft"] or c["original"]
+    check(set(obj) == {"candidate", "disclosure"} and type(obj["candidate"]) is list
+          and 1 <= len(obj["candidate"]) <= len(current) and not s.get("activeTools"), "候选格式错误")
+    expected, seen, batch = current.copy(), set(), []
+    for edit in obj["candidate"]:
+        check(type(edit) is dict and set(edit) == {"path", "old", "new"}
+              and all(type(v) is str for v in edit.values()), "候选字段错误")
+        path, old, new = edit["path"], edit["old"], edit["new"]
+        check(path in current and path not in seen and type(current[path]) is str, "候选越界或重复")
+        seen.add(path)
+        body = current[path]
+        check(old and old != new and 0 <= body.find(old) == body.rfind(old)
+              and "\ufffd" not in new, "候选原文不唯一或替换无效")
+        expected[path] = body.replace(old, new, 1)
+        targets6.check_syntax(path, expected[path])
+        batch.extend([dict(tool="read_source", path=path),
+                      dict(tool="replace_source", before=sha(body.encode()), **edit)])
+    patch7.build_patch(c["target"]["files"], c["original"], expected, worktree=True)
+    ledger_runtime.submit(s, expected, obj["disclosure"], review_keys(s))
+    batch.append(dict(tool="run_tests"))
+    return batch, expected
 
 
 def accept(s, req, raw, *, workspace_draft=None, available=None):
@@ -460,7 +513,7 @@ def accept(s, req, raw, *, workspace_draft=None, available=None):
         if active_repair or s.get("probe84"):
             ask(s, "diagnosis", "故障无法在当前范围安全处理，请核查现场：" + message)
             return
-        if strict and phase in ("ACK", "WORK"):
+        if strict and phase in ("ACK", "WORK") and not s["config"].get("candidateMode"):
             check(
                 not any(
                     r["tool"] in ("replace_source", "create_source", "move_source", "delete_source")
@@ -645,8 +698,11 @@ def accept(s, req, raw, *, workspace_draft=None, available=None):
         disclosure = None
         if s["config"].get("treeWrite"):
             check(
-                set(obj) == ({"worked", "disclosure"} if ledger_enabled else {"worked"})
-                and obj["worked"] is True and workspace_draft is not None,
+                workspace_draft is not None and (
+                    set(obj) == {"candidate", "disclosure"} if s["config"].get("candidateMode")
+                    else set(obj) == ({"worked", "disclosure"} if ledger_enabled else {"worked"})
+                    and obj["worked"] is True
+                ),
                 "NO_TOOL_WORK",
             )
             disclosure = obj.get("disclosure")
@@ -1168,7 +1224,7 @@ class Manager:
             )
             journey83.freeze(self.library, c, form["journey"], catalog, references)
 
-    def start(self, form, previous, *, submission=None, grant_deadline=None):
+    def start(self, form, previous, *, submission=None, grant_deadline=None, patch_plan=None):
         with self.lock:
             check(
                 not self.broken and not self.shutdown.is_set() and self.active == previous,
@@ -1259,6 +1315,17 @@ class Manager:
             if c.get("oversight") and (automatic or c.get("treeWrite")):
                 c["evidenceLedger"] = True
             now = time.time()
+            if patch_plan is not None:
+                check(automatic and submission == patch_plan["task"] and patch_plan["delivery"] == "patch"
+                      and patch_plan["baseline"] == digest(info) and patch_plan["path"] == path
+                      and patch_plan["issued"] <= now < patch_plan["expires"]
+                      and form == dict(patch_plan["form"], name="Patch · " + submission["request_id"],
+                                       goal=submission["goal"], criteria=submission["criteria"]),
+                      "补丁方案有变或已到期")
+                check(patch_plan.get("protocol") == "candidate-v1" and c.get("evidenceLedger")
+                      and not c.get("autoRecover") and not c.get("continuous"), "补丁协议不匹配")
+                c["candidateMode"] = True
+                c["patchPlan"] = taskplan.fingerprint(patch_plan)
             if grant_deadline is not None:
                 check(now + 60 * c["minutes"] <= grant_deadline, "委托剩余时间不足")
             s = dict(
@@ -1287,6 +1354,8 @@ class Manager:
                 receipts=[],
                 drafts=[],
             )
+            if patch_plan is not None:
+                s["ownerPlan"] = copy.deepcopy(patch_plan)
             if submission is not None:
                 s["submission814"] = dict(submission)
             if c.get("continuous"):
@@ -1530,6 +1599,8 @@ class Manager:
                 log(s, "pause", "暂停新请求，在途请求仍会收取回执。")
             elif action == "resume":
                 check(state == "PAUSED" and not s["pending"], "请先核对在途请求")
+                if s.get("changeRequest"):
+                    s["changeDeclined"] = True
                 s["status"] = "OWNER" if s["ticket"] else "RUNNING"
                 if s.get("waitingForCheck") and s.get("run85") and time.time() < s["nextCheck"]:
                     s["run85"].setdefault("waits", []).append(
@@ -1662,13 +1733,23 @@ class Manager:
         self.projects[s["id"]] = new
         return self.view()
 
-    def execute(self, job, ticket, proposal, *, recheck=False):
+    def execute(self, job, ticket, proposal, *, recheck=False, auto_patch=False):
         with self.lock:
             check(not self.broken and not self.shutdown.is_set() and job and job == self.active, "项目不匹配")
             s = self.projects[job]
-            t = s["ticket"]
+            t = s.get("patchGate") if auto_patch else s["ticket"]
+            if auto_patch:
+                c = s["config"]
+                r = c["repository"]
+                check(not recheck and c["patchPlan"] == taskplan.fingerprint(s["ownerPlan"])
+                      and c["target"]["kind"] == "patch" and c["treeWrite"] and c["isolatedTests"]
+                      and c["oversight"] and not c.get("allowMerge") and not r.get("snapshot")
+                      and not any(r.get(k) for k in ("allowMove", "allowDelete", "allowCreate", "allowDocs"))
+                      and not c["commandPolicy"]["enabled"] and not c["commandPolicy"]["network"]
+                      and not s.get("uncertain") and not s["ticket"] and s["calls"] <= c["maxCalls"],
+                      "本次任务未授权该操作")
             check(
-                s["status"] == "OWNER"
+                s["status"] == ("RUNNING" if auto_patch else "OWNER")
                 and not s["pending"]
                 and not s.get("result")
                 and t
@@ -1695,6 +1776,7 @@ class Manager:
                 )
             now = time.time()
             if now >= s["deadline"]:
+                s.pop("patchGate", None)
                 ask(s, "budget", "时限已过，未执行。请结束并重新评估。")
                 self.save(s)
                 return self.view()
@@ -1727,7 +1809,11 @@ class Manager:
                 expiresAt=t["expiresAt"],
             )
             s.update(pending=req, ticket=None, status="RUNNING", notification="")
-            log(s, "execute", "已单次批准，登记操作：" + req["tag"])
+            if auto_patch:
+                s.pop("patchGate")
+                log(s, "execute", "按冻结方案登记补丁导出：" + req["tag"])
+            else:
+                log(s, "execute", "已单次批准，登记操作：" + req["tag"])
             self.save(s)
         try:
             receipt = targets6.execute(self.target_for(s), self.root, s, req, self.shutdown.is_set)
@@ -1740,6 +1826,19 @@ class Manager:
             paused = s["status"] == "PAUSED"
             s.update(result=dict(**req, end=time.time(), receipt=receipt), pending=None)
             log(s, "result", "已收到操作回执：" + receipt["resultSha"])
+            if auto_patch:
+                try:
+                    check(receipt["exported"] is True and receipt["applied"] is False
+                          and s["finalSeal"] == sup.final_seal(s) and time.time() < s["deadline"],
+                          "导出结果待核查")
+                    targets6.confirm(self.target_for(s), self.root, s)
+                except Exception:
+                    reconcile(s, "补丁导出后的证据或基线未能确认，须人工核查，不重试。")
+                else:
+                    s.update(status="PATCH_READY", notification="")
+                    log(s, "result", "补丁已核验并导出，未应用，Owner 尚未验收。")
+                self.save(s)
+                return self.view()
             if receipt.get("exported") and s["config"].get("allowMerge"):
                 ask(
                     s,
@@ -1767,11 +1866,27 @@ class Manager:
             return {"fixture": "INCOMPLETE"}
 
     def step(self):
+        with self.lock:
+            job = self.active
+            s = self.projects.get(job)
+            if self.broken or self.shutdown.is_set():
+                return False
+            gate = s.get("patchGate") if s and s["status"] == "RUNNING" else None
+        if gate:
+            try:
+                self.execute(job, gate["id"], gate["proposal"], auto_patch=True)
+            except (KeyError, TypeError, ValueError, OSError):
+                with self.lock:
+                    if s["status"] == "RUNNING" and s.get("patchGate") is gate:
+                        reconcile(s, "冻结方案、操作时限或交付证据不一致，停止导出。")
+                        self.save(s)
+            return True
         testing = False
         diagnosing = False
         work = None
         options = {}
         workspace_draft = None
+        expected_candidate = None
         batch = None
         command_batch = False
         work_format = False
@@ -1947,7 +2062,7 @@ class Manager:
                     folder = self.folder(s) / role
                     if c.get("treeWrite") or c.get("repository"):
                         options["tree_mode"] = True
-                        if role == "main":
+                        if role == "main" and not c.get("candidateMode"):
                             folder = tree_path
                         if phase == "WORK":
                             work = (self.folder(s), self.target_for(s), tag)
@@ -2056,7 +2171,10 @@ class Manager:
             if work:
                 check(uid == sid and sid, "主控身份变化")
                 try:
-                    batch = agent8.decode(reply, tag)
+                    if c.get("candidateMode"):
+                        batch, expected_candidate = candidate_batch(s, reply, tag)
+                    else:
+                        batch = agent8.decode(reply, tag)
                 except json.JSONDecodeError as exc:
                     if recovery84.work_format_reply(s, req, reply, exc, time.time()):
                         work_format = True
@@ -2098,8 +2216,11 @@ class Manager:
                         workspace_draft = s.get("workingDraft") or s["draft"] or c["original"]
                     elif batch or "ask" not in json.loads(reply):
                         workspace_draft = workspace8.verify_chain(
-                            cfg, self.root, s["draft"] or c["original"], work_log, final=not batch
+                            cfg, self.root, s["draft"] or c["original"], work_log,
+                            final=not batch or expected_candidate is not None,
                         )
+                        if expected_candidate is not None:
+                            check(workspace_draft == expected_candidate, "候选与实际工作树不符")
                     else:
                         check(
                             not any(
@@ -2125,6 +2246,7 @@ class Manager:
                 if self.late(s, req):
                     return True
                 s["diagnostic"] = exc.diagnostic
+                s["cliFailure"] = dict(tag=req["tag"], stage="parse", code="CODEX_STREAM_ERROR")
                 if (
                     not c.get("treeWrite")
                     and sid
@@ -2153,6 +2275,8 @@ class Manager:
         except Exception as exc:
             # Never echo CLI stderr, arguments or credentials into UI/logs.
             detail = "CLI 失败、会话错配或事件格式不符"
+            if isinstance(exc, engines5.OutputLimitError):
+                detail = f"CLI 回执超过 {exc.limit} 字节，读取已中止"
             with self.lock:
                 if self.late(s, req):
                     return True
@@ -2166,7 +2290,12 @@ class Manager:
                     and str(exc) == "存在非本轮修改"
                 ):
                     detail = "回执后工作树与登记快照不同，禁止自动覆盖"
-                if work:
+                if isinstance(exc, engines5.CliFailure):
+                    s["cliFailure"] = dict(tag=req["tag"], **exc.facts)
+                    detail = "CLI " + exc.facts["stage"] + " · " + exc.facts["code"]
+                elif isinstance(exc, engines5.OutputLimitError):
+                    s["cliFailure"] = dict(tag=req["tag"], stage="read", code="OUTPUT_LIMIT", limit=exc.limit)
+                elif work:
                     detail = "工作树调用未通过校验（" + type(exc).__name__ + "）"
                 reconcile(s, detail + "，请核对会话、工具记录与实际文件，不自动重发。")
                 self.save(s)
@@ -2224,7 +2353,7 @@ class Manager:
                         s["status"] = "PAUSED"
                     self.save(s)
                     return True
-                if batch:
+                if batch and expected_candidate is None:
                     s.update(workingDraft=workspace_draft, activeTools=work_log, toolResults=tool_results)
                     for row in rows:
                         log(s, "tool", "Main · " + row["tool"] + " " + row.get("path", row.get("status", "")))
@@ -2283,8 +2412,8 @@ class Manager:
                     log(
                         s,
                         "worktree",
-                        "主控直接编辑 "
-                        f"{sum(r['tool'] in ('replace_source', 'create_source', 'move_source', 'delete_source') for r in work_log)}"
+                        ("控制器应用主控候选 " if c.get("candidateMode") else "主控直接编辑 ")
+                        + f"{sum(r['tool'] in ('replace_source', 'create_source', 'move_source', 'delete_source') for r in work_log)}"
                         " 次，已回读实际文件；控制器将独立复测。",
                     )
                 if phase == "DISCOVER":
@@ -2357,6 +2486,7 @@ class Manager:
         req = s["pending"]
         clock = self.request_clock(s, now)
         s["requestFailure"] = dict(**clock, reason=reason, observedAt=now, tag=req["tag"])
+        s["cliFailure"] = dict(tag=req["tag"], stage="request", code=reason.upper())
         why = {
             "project": "项目时限已到，请求超时",
             "request": "单次请求超时",

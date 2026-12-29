@@ -37,6 +37,7 @@ umask 077
 export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
 python3 -B -m pytest -q -p no:cacheprovider \
   test_agent815.py test_mcp814.py test_watch85.py test_scope86.py
+python3 -B -m pytest -q -p no:cacheprovider test_taskplan.py test_patchtask.py
 node test.js
 python3 -B test.py
 ```

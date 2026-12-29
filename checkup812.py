@@ -106,6 +106,14 @@ def report(s, folder, target, known):
     add("监督方式", "接管原 Supervisor" if c.get("adopt") else "新建 Supervisor，未接管外部会话")
     if s.get("notice"):
         add("停止原因", s["notice"])
+    cli = s.get("cliFailure")
+    if cli and req.get("tag") == cli["tag"]:
+        parts = [cli["stage"], cli["code"]]
+        for key, label in (("exitCode", "退出码"), ("outputBytes", "输出字节"), ("lastEvent", "最后事件"),
+                           ("hint", "错误提示分类"), ("errno", "系统错误码"), ("limit", "字节上限")):
+            if key in cli:
+                parts.append(f"{label} {cli[key]}")
+        add("CLI 诊断", " · ".join(parts) + "。仅为本地观测，不确认供应商处理结果或费用。")
     failure = s.get("requestFailure")
     if failure and req.get("tag") == failure["tag"]:
         limit = "项目截止" if failure["projectLimited"] else "单次请求截止"
@@ -217,9 +225,12 @@ def report(s, folder, target, known):
             steps.append(
                 "这是单次请求超时或中断，和项目总时限不同。先检查模型服务和本机进程是否仍在运行，未确认前不要再次发送。"
             )
-        steps.append(
-            "按「运行状态」中的角色和会话 ID，只读查看原客户端末轮。核对请求编号、是否完成、有无其他写入者；不要在该会话追加消息。"
-        )
+        if s["sessions"].get(req["role"]):
+            steps.append(
+                "按「运行状态」中的角色和会话 ID，只读查看原客户端末轮。核对请求编号、是否完成、有无其他写入者；不要在该会话追加消息。"
+            )
+        else:
+            steps.append("该角色尚未绑定会话。按时间和请求编号在原客户端只读核对，不猜测会话，不另起请求。")
     if phase == "MESSAGE":
         steps.append("核对消息区的原问题及原 Supervisor 会话末轮；答案未核实，不能当作批准或派单。")
     if phase in ("EXECUTE", "MERGE") or s.get("result"):

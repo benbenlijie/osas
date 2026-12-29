@@ -63,7 +63,7 @@ const board812=(()=>{
   if(signature!==shown){
    shown=signature;$('messages812').replaceChildren();
    for(const row of [...rows].reverse()){
-    const stopped=['DONE','STOPPED','RECONCILE'].includes(s.status)||['budget','diagnosis','execute','final'].includes(s.ticket?.kind)||(!row.tag&&s.messageBlock?.includes('优先为项目'));
+    const stopped=['DONE','STOPPED','PATCH_READY','RECONCILE'].includes(s.status)||['budget','diagnosis','execute','final'].includes(s.ticket?.kind)||(!row.tag&&s.messageBlock?.includes('优先为项目'));
     const status=row.answer?'已回复':row.tag?(stopped?'未确认 · 不重发':'发送中'):stopped?'未发送':s.status==='RUNNING'?'已排队':'等待继续';
     entry('messages812',`你 · ${clock(row.at)} · ${status}`,row.text);
     if(row.answer)entry('messages812',`Supervisor · ${clock(row.end)}`,row.answer);

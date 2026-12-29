@@ -11,19 +11,18 @@ def candidates(engine, rows):
     if type(rows) is not list:
         raise ValueError('rows must be a list')
 
-    result = []
-    seen = set()
+    result = {}
     for row in rows:
-        if type(row) is not str or not _MODEL_ID.fullmatch(row):
-            continue
-        if '://' in row or '..' in row or '//' in row or row.endswith('/'):
-            continue
-        if engine == 'opencode' and not _PROVIDER.match(row):
-            continue
-        if row in seen:
-            continue
-        seen.add(row)
-        result.append(row)
-        if len(result) == 2048:
-            break
-    return result
+        add_model(result, engine, row)
+    return list(result)
+
+
+def add_model(result, engine, row):
+    """Apply the same ID policy to a batch and to streamed catalog entries."""
+    if len(result) >= 2048 or type(row) is not str or not _MODEL_ID.fullmatch(row):
+        return
+    if '://' in row or '..' in row or '//' in row or row.endswith('/'):
+        return
+    if engine == 'opencode' and not _PROVIDER.match(row):
+        return
+    result[row] = None
