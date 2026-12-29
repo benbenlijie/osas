@@ -1,8 +1,10 @@
+import os
 import re
 import unittest
 
 _MODULE = r'[A-Za-z_][A-Za-z0-9_]*\.py'
 _NESTED = r'(?:[A-Za-z_][A-Za-z0-9_]*/){0,9}' + _MODULE
+_WORK = os.environ.get('OSAS_WORK', '/work')
 _TYPES = (AssertionError, TypeError, ValueError, IndexError, KeyError,
           NameError, AttributeError, ZeroDivisionError, ImportError, SyntaxError)
 _KINDS = {t.__name__ for t in _TYPES} | {'Other'}
@@ -22,8 +24,8 @@ class TraceResult(unittest.TestResult):
             path = tb.tb_frame.f_code.co_filename
             line = tb.tb_lineno
             if (type(line) is int and line > 0 and
-                    re.fullmatch('/work/' + _MODULE, path)):
-                row = dict(path=path[6:], line=line)
+                    re.fullmatch(re.escape(_WORK) + '/' + _MODULE, path)):
+                row = dict(path=path[len(_WORK) + 1:], line=line)
             tb = tb.tb_next
         if row is not None:
             row['kind'] = next((t.__name__ for t in _TYPES if cls is t), 'Other')

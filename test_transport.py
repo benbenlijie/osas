@@ -8,9 +8,10 @@ from transport import LocalPair, locked
 class Transport(unittest.TestCase):
     def test_lock(self):
         with tempfile.NamedTemporaryFile() as f:
-            self.assertFalse(locked(Path(f.name)))
+            path = Path(f.name).resolve()
+            self.assertFalse(locked(path))
             fcntl.flock(f,fcntl.LOCK_EX)
-            self.assertTrue(locked(Path(f.name)))
+            self.assertTrue(locked(path))
 
     def setUp(self):
         self.p=object.__new__(LocalPair)

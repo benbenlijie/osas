@@ -187,8 +187,10 @@ def test_stale_checkout_blocks_dispatch(tree, monkeypatch):
 
 
 def test_sandbox_temp():
-    if not shutil.which("bwrap"):
-        pytest.skip("Linux bubblewrap not installed")
+    import macsandbox
+
+    if not (shutil.which("bwrap") or macsandbox.available()):
+        pytest.skip("sandbox runtime not installed")
     if not workspace8.preflight():
         pytest.skip("worktree test profile unavailable")
     assert workspace8.run_snapshot(SRC, ["test_value.py"]) == "FAIL"

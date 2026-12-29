@@ -65,6 +65,33 @@ codex mcp add osas -- "$(command -v python3)" -IB "$PWD/osas_mcp.py"
 
 然后在网页顶部「Agent 接入 · MCP」中显式开启 MCP。默认关闭；每次重启服务都需要重新开启。更详细的连接方式、工具契约、事件订阅和隔离复验步骤见 [MCP.md](docs/MCP.md)。
 
+### macOS 本地部署
+
+macOS 使用系统自带的 `sandbox-exec` 与资源上限实现只读快照、禁止写入和断网；Linux 继续使用 bubblewrap，原有路径不变。需要 Python 3.11+、Git，以及至少一种已登录的 Codex、OpenCode 或 Claude Code。动态命令沙箱（`allowCommands`）仍仅 Linux 可用，macOS 上请保持关闭。
+
+```bash
+umask 077
+uv venv --python 3.11 "$HOME/.venvs/osas-mac"
+uv pip install --python "$HOME/.venvs/osas-mac/bin/python" \
+  mcp==1.26.0 tomli==2.2.1 pytest==9.1.1 quickjs==1.19.4
+
+# 启动本机控制台；--no-browser 可避免自动打开浏览器
+"$HOME/.venvs/osas-mac/bin/python" -B launch.py --background
+```
+
+入口仍是 `~/.local/state/osas815/open.html`。用同一个虚拟环境注册本地 MCP（按需选择客户端；路径有空格时须引用）：
+
+```bash
+PY="$HOME/.venvs/osas-mac/bin/python"
+MCP="$PWD/osas_mcp.py"
+codex mcp add osas -- "$PY" -IB "$MCP"
+claude mcp add -s user osas -- "$PY" -IB "$MCP"
+agy mcp add osas "$PY" -IB "$MCP"
+opencode mcp add --global osas -- "$PY" -IB "$MCP"
+```
+
+OpenCode 可作为 OSAS 的 Supervisor/Main 引擎；Agy 目前仅作为调用 OSAS 的 MCP 客户端。服务重启后需重新在网页开启 MCP。浏览器回归用例还需要 Chromium；缺少浏览器时不影响控制台、MCP 与隔离测试。
+
 ## 项目结构
 
 | 路径 | 作用 |
@@ -101,7 +128,7 @@ python3 -B -m pytest -q -p no:cacheprovider \
 
 ## 当前状态与适用边界
 
-- 当前为 **Alpha 8.16 开发版**，面向 Linux 本地单用户环境，不是云服务、生产部署或多人共享服务。
+- 当前为 **Alpha 8.16 开发版**，面向 Linux/macOS 本地单用户环境，不是云服务、生产部署或多人共享服务。自动工作树的隔离测试在 Linux 使用 bubblewrap、在 macOS 使用 sandbox-exec；动态命令沙箱仅 Linux 可用。
 - 真实模型调用可能计费；请求预算和时限是控制器上限，不是供应商金额上限。建议在模型供应商侧另行设置消费限制。
 - 第三方 CLI 仍使用本机认证、配置、插件、MCP 和代理；OSAS 会限制工具与请求，但不能把第三方 CLI 变成完全隔离的安全沙箱。使用前请检查本机配置，不要提交密钥或不可分享的数据。
 - 当前已覆盖核心无付费回归、隔离冷启动、MCP 与真实 Codex 待办写入路径；真人点击、长时间在线订阅展示、客户端自动唤醒和真实付费业务项目质量不应由单元测试推定。

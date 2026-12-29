@@ -61,6 +61,30 @@ def _codex_event(line):
     return event
 
 
+_BENIGN_NOTICES = (
+    re.compile(
+        r"Model metadata for `[^`\n]+` not found\. Defaulting to fallback metadata; "
+        r"this can degrade performance and cause issues\."
+    ),
+    re.compile(r"`\[features\]\.[A-Za-z0-9_]+` is deprecated\..*", re.S),
+    re.compile(r"Codex is ignoring \d+ unrecognized configuration settings\..*", re.S),
+)
+
+
+def _benign_notice(event):
+    if event.get("type") != "item.completed":
+        return False
+    item = event.get("item")
+    if not isinstance(item, dict) or item.get("type") != "error":
+        return False
+    message = item.get("message")
+    return (
+        isinstance(message, str)
+        and len(message) <= 4000
+        and any(pattern.fullmatch(message) for pattern in _BENIGN_NOTICES)
+    )
+
+
 def _completed_message_sha(events, expected):
     if (
         len(events) < 5
@@ -110,21 +134,12 @@ def parse(engine, raw, expected):
                 events[-2]["item"]["text"].strip() if message_sha and expected else None,
             )
 
-        # A fresh CLI emits this specific metadata notice before turn.started.
-        # Do not suppress model errors, tool items or arbitrary stderr events.
-        if len(lines) > 2:
-            notice = events[1]
-            item = notice.get("item", {})
-            if (
-                notice["type"] == "item.completed"
-                and item.get("type") == "error"
-                and re.fullmatch(
-                    r"Model metadata for `[^`\n]+` not found\. Defaulting to fallback metadata; "
-                    r"this can degrade performance and cause issues\.",
-                    item.get("message", ""),
-                )
-            ):
-                raw = b"\n".join(lines[:1] + lines[2:])
+        # Codex 0.172 prints benign startup notices as item.completed/error items
+        # (model metadata fallback, deprecated feature flags, ignored settings).
+        # Drop only these known notices; model errors, tool items and other
+        # events still reach the strict response() parser below.
+        kept = [line for line, event in zip(lines, events) if not _benign_notice(event)]
+        raw = b"\n".join(kept)
         sid, text = response(raw, expected, lambda _: None)
     elif engine == "claude":
         obj = json.loads(raw, object_pairs_hook=unique_fields)

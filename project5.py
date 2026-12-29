@@ -28,6 +28,7 @@ import continuity85
 import runway85
 import drift71
 import engines5
+import macsandbox
 import goal_runtime
 import isolate71
 import library82
@@ -1071,8 +1072,9 @@ class Manager:
                 raise ValueError("预设、仓库基线或槽位异常；未发送模型请求。") from None
             if c.get("isolatedTests"):
                 check(
-                    Path("/tmp").resolve() == Path("/tmp") and isolate71.probe() is True,
-                    "隔离自检未通过，未启动模型。请核对 bubblewrap、用户命名空间及系统 Python 3.10。",
+                    (macsandbox.available() or Path("/tmp").resolve() == Path("/tmp"))
+                    and isolate71.probe() is True,
+                    "隔离自检未通过，未启动模型。请核对 macOS sandbox-exec 或 bubblewrap、用户命名空间及 Python 环境。",
                 )
         catalog = {}
         if c.get("target", {}).get("tree"):

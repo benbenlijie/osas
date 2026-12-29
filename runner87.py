@@ -4,12 +4,14 @@ import importlib.util
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import time
 
 from isolate71 import _HEAD
 from channel import check
 import fault84
+import macsandbox
 from supervise4 import unique_fields
 
 # Only the named test runtime and its dependencies, never a whole environment.
@@ -27,13 +29,16 @@ PYTEST = (
 )
 
 
-def mounts(engine):
-    args = []
+def dependencies(engine):
+    found = []
     for name in PYTEST if engine == "pytest" else ("_quickjs",):
         spec = importlib.util.find_spec(name)
+        if spec is None and name == "exceptiongroup" and sys.version_info >= (3, 11):
+            continue
         check(spec and spec.origin, "测试依赖不可用")
         path = Path(spec.origin)
-        if path.name == "__init__.py":
+        package = bool(spec.submodule_search_locations)
+        if package or path.name == "__init__.py":
             path = path.parent
         check(
             path.is_absolute()
@@ -43,14 +48,21 @@ def mounts(engine):
             and not path.stat().st_mode & 0o022,
             "依赖须在可信 Python 安装目录",
         )
-        args.extend(["--ro-bind", str(path), "/vendor/" + path.name])
+        found.append((name, path, package))
+    return found
+
+
+def mounts(engine):
+    args = []
+    for name, path, package in dependencies(engine):
+        args.extend(["--ro-bind", str(path), "/vendor/" + (name if package else path.name)])
     return args
 
 
 _BOOT = """import json,os,sys
 channel=os.dup(1)
 os.dup2(2,1)
-sys.path.insert(0,'/vendor')
+sys.path.insert(0,os.environ.get('OSAS_VENDOR','/vendor'))
 paths=sys.argv[1:]
 def finish(status,rows=None):
     os.write(channel,json.dumps([status,rows or []]).encode())
@@ -59,7 +71,9 @@ def finish(status,rows=None):
 _PYTEST = """
 os.environ['PYTEST_DISABLE_PLUGIN_AUTOLOAD']='1'
 import pytest
-sys.path[:0]=['/work','/work/src']
+work=os.environ.get('OSAS_WORK','/work')
+tmp=os.environ.get('OSAS_TMP','/tmp')
+sys.path[:0]=[work,work+'/src']
 class Observer:
     def __init__(self):
         self.done=set();self.incomplete=False;self.errors=[]
@@ -72,11 +86,11 @@ class Observer:
         if report.when=='call' and report.passed:self.done.add(report.nodeid.split('::')[0])
         if report.failed and len(self.errors)<4:
             failure=getattr(report.longrepr,'reprcrash',None)
-            if failure and failure.path.startswith('/work/'):
-                self.errors.append(dict(path=failure.path[6:],line=failure.lineno,kind='Other'))
+            if failure and failure.path.startswith(work+'/'):
+                self.errors.append(dict(path=failure.path[len(work)+1:],line=failure.lineno,kind='Other'))
 obs=Observer()
-with open('/tmp/osas.ini','x') as f:f.write('[pytest]\\n')
-code=pytest.main(['-s','-q','-p','no:cacheprovider','-p','no:logging','-c','/tmp/osas.ini','--rootdir=/work','--confcutdir=/work','--import-mode=importlib','--',*paths],plugins=[obs])
+with open(os.path.join(tmp,'osas.ini'),'x') as f:f.write('[pytest]\\n')
+code=pytest.main(['-s','-q','-p','no:cacheprovider','-p','no:logging','-c',os.path.join(tmp,'osas.ini'),'--rootdir='+work,'--confcutdir='+work,'--import-mode=importlib','--',*paths],plugins=[obs])
 if code==5:finish('EMPTY')
 if code not in (0,1):finish('UNAVAILABLE')
 if obs.incomplete:finish('INCOMPLETE')
@@ -131,6 +145,32 @@ finish('PASS')
 def isolated(root, engine, names, files, timeout):
     check(engine in ("pytest", "quickjs") and names and all(n in files for n in names), "未授权测试")
     script = _BOOT + (_PYTEST if engine == "pytest" else "HARNESS=" + repr(_HARNESS) + "\n" + _JS)
+    if macsandbox.available():
+        try:
+            with tempfile.TemporaryDirectory(prefix="osas-vendor-", dir="/private/tmp") as tmp:
+                vendor = Path(tmp).resolve()
+                targets = []
+                for name, path, package in dependencies(engine):
+                    (vendor / (name if package else path.name)).symlink_to(path)
+                    targets.append(path)
+                extra = [str(vendor)]
+                extra.extend({str(path.parent) for path in targets})
+                code, raw = macsandbox.run_python(
+                    root,
+                    script,
+                    names,
+                    timeout=timeout,
+                    read_extra=extra,
+                    env_extra={"OSAS_VENDOR": str(vendor)},
+                    capture=True,
+                )
+            if code:
+                return "UNAVAILABLE", []
+            return _decode(raw, engine, files)
+        except subprocess.TimeoutExpired:
+            return "TIMEOUT", []
+        except (ValueError, TypeError, KeyError, ImportError, OSError, RecursionError):
+            return "UNAVAILABLE", []
     try:
         cmd = [
             *_HEAD[:-1],
@@ -173,20 +213,24 @@ def isolated(root, engine, names, files, timeout):
                 return "UNAVAILABLE", []
             output.seek(0)
             raw = output.read(4097)
-        check(len(raw) <= 4096, "回执过长")
-        status, rows = json.loads(raw, object_pairs_hook=unique_fields)
-        check(
-            status in ("PASS", "FAIL", "EMPTY", "INCOMPLETE", "UNAVAILABLE") and type(rows) is list,
-            "回执异常",
-        )
-        if rows:
-            check(status == "FAIL" and engine == "pytest", "异常定位不匹配")
-            fault84.validate(rows, files, nested=True)
-        return status, rows
+        return _decode(raw, engine, files)
     except subprocess.TimeoutExpired:
         return "TIMEOUT", []
     except (ValueError, TypeError, KeyError, ImportError, OSError, RecursionError):
         return "UNAVAILABLE", []
+
+
+def _decode(raw, engine, files):
+    check(len(raw) <= 4096, "回执过长")
+    status, rows = json.loads(raw, object_pairs_hook=unique_fields)
+    check(
+        status in ("PASS", "FAIL", "EMPTY", "INCOMPLETE", "UNAVAILABLE") and type(rows) is list,
+        "回执异常",
+    )
+    if rows:
+        check(status == "FAIL" and engine == "pytest", "异常定位不匹配")
+        fault84.validate(rows, files, nested=True)
+    return status, rows
 
 
 def run(root, files, tests, engines):
@@ -217,7 +261,7 @@ def probe(engine):
     }
     name, body = samples[engine]
     with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
+        root = Path(tmp).resolve()
         check(root.resolve() == root, "临时目录异常")
         (root / name).write_text(body)
         return isolated(root, engine, [name], {name: body}, 10)[0] == "PASS"

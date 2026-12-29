@@ -2,10 +2,10 @@
 
 ## Repository Status
 
-This is the OSAS (`3.2.0-alpha.8.16`) Git repository: a Linux-local, single-user
-agent console built with Python 3.10+ and Node.js. It contains application code,
-regression tests, browser tests, and documentation. Do not treat it as an empty
-or unconfigured repository.
+This is the OSAS (`3.2.0-alpha.8.16`) Git repository: a local-first, single-user
+agent console built with Python 3.10+ and Node.js, with Linux and macOS
+deployment support. It contains application code, regression tests, browser
+tests, and documentation. Do not treat it as an empty or unconfigured repository.
 
 ## Architecture & Delivery
 
@@ -43,6 +43,10 @@ python3 -B test.py
 
 The full Python suite is `python3 -B -m pytest -q -rs -p no:cacheprovider`.
 It requires `quickjs==1.19.4`; do not claim a full pass when QuickJS is missing.
+On macOS use the project virtualenv (for example
+`"$HOME/.venvs/osas-mac/bin/python" -B -m pytest ...`); browser regression
+tests additionally require Chromium. Isolated tests use bubblewrap on Linux and
+`sandbox-exec` on macOS; the dynamic command sandbox is Linux-only.
 No `pyproject.toml` or `requirements.txt` exists yet; record verified
 dependencies in `README.md` and update this file if a build manifest is added.
 

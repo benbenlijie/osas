@@ -400,6 +400,30 @@ class TestEngines(unittest.TestCase):
         self.assertEqual(invoke.call_count, 1)
         self.assertIn("list", invoke.call_args.args[0])
 
+    def test_codex_tolerates_benign_config_warnings(self):
+        sid = str(uuid.uuid4())
+        warn = lambda message: dict(
+            type="item.completed", item=dict(type="error", message=message)
+        )
+        rows = [
+            dict(type="thread.started", thread_id=sid),
+            warn("`[features].multi_agent` is deprecated. It still controls the V1 fallback."),
+            warn(
+                "Codex is ignoring 2 unrecognized configuration settings. Check for typos or "
+                "deprecated settings.\n  user (/tmp/config.toml): `disable_response_storage` is ignored."
+            ),
+            warn("`[features].multi_agent` is deprecated. It still controls the V1 fallback."),
+            warn("Codex is ignoring 2 unrecognized configuration settings. Check for typos or deprecated settings."),
+            dict(type="turn.started"),
+            dict(type="item.completed", item=dict(type="agent_message", text="ok")),
+            dict(type="turn.completed"),
+        ]
+        parse = lambda: engines5.parse("codex", "\n".join(map(json.dumps, rows)).encode(), sid)
+        self.assertEqual(parse(), (sid, "ok"))
+        rows.insert(6, warn("model overloaded"))
+        with self.assertRaises(ValueError):
+            parse()
+
     def test_claude_binding_and_denials(self):
         sid = str(uuid.uuid4())
         obj = dict(

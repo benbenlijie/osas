@@ -8,6 +8,7 @@ import pytest
 
 import agent8
 import layout86
+import macsandbox
 import patch7
 import profile87
 import runner87
@@ -184,16 +185,21 @@ def require(profile):
 def test_pytest_profile(monkeypatch):
     require("pytest")
     monkeypatch.setenv("OSAS_TEST_CANARY", "private")
+    if macsandbox.available():
+        sandbox_checks = """with pytest.raises(PermissionError):
+        open('hack.txt', 'w').write('x')"""
+    else:
+        sandbox_checks = """assert not os.path.exists('/home')
+    assert os.statvfs('/work').f_flag & os.ST_RDONLY
+    assert {i[1] for i in socket.if_nameindex()} <= {'lo'}"""
     f = {
         "src/pkg/app.py": "value=3\n",
-        "tests/test_example.py": """import os,pytest,socket
+        "tests/test_example.py": f"""import os,pytest,socket
 from pkg.app import value
 @pytest.mark.parametrize('x',[3,3])
 def test_ok(x,tmp_path):
     assert not os.environ.get('OSAS_TEST_CANARY')
-    assert not os.path.exists('/home')
-    assert os.statvfs('/work').f_flag & os.ST_RDONLY
-    assert {i[1] for i in socket.if_nameindex()} <= {'lo'}
+    {sandbox_checks}
     assert x==value
 """,
     }

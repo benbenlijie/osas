@@ -4,6 +4,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import macsandbox
+
 _HEAD = """/usr/bin/bwrap --unshare-all --unshare-user --die-with-parent
 --new-session --cap-drop ALL --clearenv
 --ro-bind /usr/lib /usr/lib --ro-bind /usr/lib64 /usr/lib64
@@ -14,8 +16,10 @@ _TAIL = """/work --chdir /work --remount-ro / --
 /usr/bin/prlimit --nproc=1:1 --as=268435456:268435456 --cpu=5:5
 --fsize=0:0 --core=0:0 -- /usr/bin/python3.10 -ISB -c""".split()
 _SCRIPT = """import unittest, sys
-sys.path.append('/work')
-suite = unittest.defaultTestLoader.discover('/work', pattern='test_*.py')
+import os
+work = os.environ.get('OSAS_WORK', '/work')
+sys.path.append(work)
+suite = unittest.defaultTestLoader.discover(work, pattern='test_*.py')
 if not suite.countTestCases():
     sys.exit(43)
 r = unittest.TextTestRunner().run(suite)
@@ -40,6 +44,24 @@ def run_tests(draft) -> dict:
             or sum(map(len, files.values())) > 24000):
         raise ValueError
 
+    if macsandbox.available():
+        try:
+            with tempfile.TemporaryDirectory(dir='/private/tmp') as tmp:
+                root = Path(tmp).resolve()
+                for name, text in files.items():
+                    Path(root, name).write_bytes(text.encode('utf-8'))
+                names = sorted(
+                    name for name in files
+                    if name.startswith('test_') and name.endswith('.py')
+                )
+                status = 'EMPTY'
+                if names:
+                    import testbox8
+                    status = testbox8.run_suite(root, names, timeout=10)
+        except OSError:
+            status = 'UNAVAILABLE'
+        return {'status': status}
+
     try:
         with tempfile.TemporaryDirectory(dir='/tmp') as root:
             for name, text in files.items():
@@ -59,9 +81,36 @@ def run_tests(draft) -> dict:
 
 def probe() -> bool:
     try:
-        r = run_tests({
-            'env71.py': "FILES = {'env71.py', 'test_probe_env.py'}\n",
-            'test_probe_env.py': """import os, resource as r, socket, unittest
+        if macsandbox.available():
+            probe_test = """import os, resource as r, socket, tempfile, unittest
+from env71 import FILES
+
+
+class Env(unittest.TestCase):
+    def test_env(self):
+        check = self.assertTrue
+        check(set(os.listdir('.')) == FILES)
+        check(0 < r.getrlimit(r.RLIMIT_CPU)[1] <= 8)
+        check(0 < r.getrlimit(r.RLIMIT_FSIZE)[1] <= 2097152)
+        with tempfile.TemporaryDirectory() as tmp:
+            check(os.path.isdir(tmp))
+        try:
+            with socket.socket() as sock:
+                sock.settimeout(1)
+                sock.connect(('1.1.1.1', 443))
+        except OSError:
+            check(True)
+        else:
+            check(False)
+        try:
+            open('hack.txt', 'w').write('x')
+        except PermissionError:
+            check(True)
+        else:
+            check(False)
+"""
+        else:
+            probe_test = """import os, resource as r, socket, unittest
 from env71 import FILES
 
 
@@ -75,7 +124,11 @@ class Env(unittest.TestCase):
         check(0 < r.getrlimit(r.RLIMIT_CPU)[1] <= 5)
         check(0 < r.getrlimit(r.RLIMIT_AS)[1] <= 268435456)
         check(os.statvfs('/work').f_flag & os.ST_RDONLY)
-"""})
+"""
+        r = run_tests({
+            'env71.py': "FILES = {'env71.py', 'test_probe_env.py'}\n",
+            'test_probe_env.py': probe_test,
+        })
         return (type(r) is dict and all(type(k) is str for k in r)
                 and type(r.get('status')) is str and r == {'status': 'PASS'})
     except Exception:

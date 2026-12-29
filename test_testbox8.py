@@ -18,6 +18,9 @@ class TestRunSuite(unittest.TestCase):
         self.root = Path(temp.name).resolve()
         self.snapshot = self.root / 'snapshot'
         self.snapshot.mkdir()
+        mac = patch('macsandbox.available', return_value=False)
+        mac.start()
+        self.addCleanup(mac.stop)
         self.names = ['test_Z2.py', 'test_a_1.py']
         for name in self.names:
             (self.snapshot / name).touch()
@@ -32,6 +35,7 @@ class TestRunSuite(unittest.TestCase):
         self.assertEqual(run_suite(self.snapshot, self.names), 'PASS')
         expected = head + [
             str(self.snapshot), '/work', '--chdir', '/work',
+            '--ro-bind', '/usr/share/zoneinfo', '/usr/share/zoneinfo',
             '--tmpfs', '/tmp', '--remount-ro', '/', '--',
             '/usr/bin/prlimit', '--nproc=1:1',
             '--as=268435456:268435456', '--cpu=8:8',
@@ -158,3 +162,21 @@ class TestRunSuite(unittest.TestCase):
                     run.assert_called_once_with(suite)
                 else:
                     run.assert_not_called()
+
+
+class TestRunSuiteIsolation(unittest.TestCase):
+    def test_zoneinfo_is_available_in_isolated_snapshot(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        snapshot = Path(temp.name).resolve() / 'snapshot'
+        snapshot.mkdir()
+        (snapshot / 'test_zoneinfo.py').write_text(
+            "import unittest\n"
+            "from zoneinfo import ZoneInfo\n"
+            "\n"
+            "class ZoneInfoTest(unittest.TestCase):\n"
+            "    def test_los_angeles(self):\n"
+            "        self.assertEqual(ZoneInfo('America/Los_Angeles').key, 'America/Los_Angeles')\n"
+        )
+
+        self.assertEqual(run_suite(snapshot, ['test_zoneinfo.py']), 'PASS')

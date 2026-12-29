@@ -11,6 +11,11 @@ PAIR = {'a.py': '#', 'test_a.py': '#'}
 
 @patch('subprocess.run')
 class IsolateTests(unittest.TestCase):
+    def setUp(self):
+        mac = patch('isolate71.macsandbox.available', return_value=False)
+        mac.start()
+        self.addCleanup(mac.stop)
+
     def test_command(self, run):
         draft = {**PAIR, '_B2.py': '#', 'z.py': '#' + '文' * 23996}
 
@@ -36,8 +41,10 @@ class IsolateTests(unittest.TestCase):
 /usr/bin/prlimit --nproc=1:1 --as=268435456:268435456 --cpu=5:5
 --fsize=0:0 --core=0:0 -- /usr/bin/python3.10 -ISB -c""".format(root).split()
         argv.append("""import unittest, sys
-sys.path.append('/work')
-suite = unittest.defaultTestLoader.discover('/work', pattern='test_*.py')
+import os
+work = os.environ.get('OSAS_WORK', '/work')
+sys.path.append(work)
+suite = unittest.defaultTestLoader.discover(work, pattern='test_*.py')
 if not suite.countTestCases():
     sys.exit(43)
 r = unittest.TextTestRunner().run(suite)

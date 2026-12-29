@@ -2,7 +2,6 @@
 
 from pathlib import Path
 import re
-import stat
 import tempfile
 
 from channel import check
@@ -112,7 +111,7 @@ def sources(root):
         check(
             total <= 4_194_304
             and b"\0" not in content
-            and stat.S_IMODE(p.stat().st_mode) in (0o600, 0o640, 0o644),
+            and targets6.source_mode_ok(p.stat().st_mode),
             "源码范围异常",
         )
         files[p.name] = content.decode("utf-8")
@@ -176,7 +175,7 @@ def run_snapshot(files, tests, *, diagnose=False, profiles=None):
     from testbox8 import run_suite
 
     with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
+        root = Path(tmp).resolve()
         check(root.resolve() == root, "临时路径异常")
         for name, content in files.items():
             parts = name.split("/")
@@ -222,10 +221,33 @@ def run_fixed(cfg, files, *, diagnose=False):
 def preflight():
     """Probe the same isolated test profile before starting any paid turns."""
     from importlib.util import find_spec
+    import macsandbox
 
     if not find_spec("mcp"):
         return False
-    test = """import unittest, os, tempfile, socket
+    if macsandbox.available():
+        test = """import unittest, os, tempfile, socket
+class Check(unittest.TestCase):
+    def test_layout(self):
+        try:
+            open(os.path.join(os.getcwd(), 'hack.txt'), 'w').write('x')
+        except PermissionError:
+            pass
+        else:
+            self.fail('snapshot is writable')
+        try:
+            with socket.socket() as sock:
+                sock.settimeout(1)
+                sock.connect(('1.1.1.1', 443))
+        except OSError:
+            pass
+        else:
+            self.fail('network reachable')
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertTrue(os.path.isdir(tmp))
+"""
+    else:
+        test = """import unittest, os, tempfile, socket
 class Check(unittest.TestCase):
     def test_layout(self):
         self.assertTrue(os.statvfs('/work').f_flag & os.ST_RDONLY)

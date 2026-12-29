@@ -1,12 +1,15 @@
-"""Private, same-uid Linux transport. No portal key, HTTP proxy, filesystem or shell tools."""
+"""Private, same-uid local transport (Linux abstract socket / macOS private file socket)."""
 
 import hashlib
 import json
 import os
 import socket
 import socketserver
+import stat
 import struct
+import sys
 import threading
+from pathlib import Path
 
 from job6 import directory
 from supervise4 import unique_fields
@@ -81,14 +84,47 @@ def arguments(tool, supplied):
 
 
 def address(root):
-    st = directory(root).stat()
-    identity = f"{os.getuid()}:{st.st_dev}:{st.st_ino}:{root}"
-    return b"\0osas815-" + hashlib.sha256(identity.encode()).hexdigest().encode()
+    resolved = directory(root)
+    st = resolved.stat()
+    identity = f"{os.getuid()}:{st.st_dev}:{st.st_ino}:{resolved}"
+    digest = hashlib.sha256(identity.encode()).hexdigest()
+    if hasattr(socket, "SO_PEERCRED"):
+        return b"\0osas815-" + digest.encode()
+    if sys.platform == "darwin" and hasattr(socket, "LOCAL_PEERCRED"):
+        return str(_macos_socket_dir() / (digest[:24] + ".sock"))
+    raise ValueError("此平台不支持本地同 UID socket 校验")
+
+
+def _macos_socket_dir():
+    """Private per-user directory, short enough for macOS sun_path (104 bytes)."""
+    folder = Path("/private/tmp") / f"osas815-{os.getuid()}"
+    try:
+        st = folder.lstat()
+    except FileNotFoundError:
+        try:
+            folder.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+        st = folder.lstat()
+    if (
+        stat.S_ISLNK(st.st_mode)
+        or not stat.S_ISDIR(st.st_mode)
+        or st.st_uid != os.getuid()
+        or st.st_mode & 0o077
+    ):
+        raise ValueError("本机 socket 私有目录异常")
+    return folder
 
 
 def owned(conn):
-    raw = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
-    return struct.unpack("3i", raw)[1] == os.getuid()
+    if hasattr(socket, "SO_PEERCRED"):
+        raw = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+        return struct.unpack("3i", raw)[1] == os.getuid()
+    if sys.platform == "darwin" and hasattr(socket, "LOCAL_PEERCRED"):
+        # struct xucred: cr_version (uint32), cr_uid (uint32), ...
+        raw = conn.getsockopt(0, socket.LOCAL_PEERCRED, 12)
+        return len(raw) >= 8 and struct.unpack_from("I", raw, 4)[0] == os.getuid()
+    return False
 
 
 def packet(obj):
@@ -179,7 +215,43 @@ class Listener(socketserver.UnixStreamServer):
 
     def __init__(self, desk):
         self.desk = desk
-        super().__init__(address(desk.manager.root), Request)
+        self._socket_path = None
+        path = address(desk.manager.root)
+        if isinstance(path, bytes):
+            super().__init__(path, Request)
+        else:
+            self._clear_stale(path)
+            super().__init__(path, Request)
+            os.chmod(path, 0o600)
+            self._socket_path = path
+
+    @staticmethod
+    def _clear_stale(path):
+        try:
+            st = os.lstat(path)
+        except FileNotFoundError:
+            return
+        if not stat.S_ISSOCK(st.st_mode) or st.st_uid != os.getuid():
+            raise ValueError("本机 socket 路径异常")
+        probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        probe.settimeout(0.2)
+        try:
+            probe.connect(path)
+        except OSError:
+            os.unlink(path)
+        else:
+            raise ValueError("同状态目录已有服务在运行")
+        finally:
+            probe.close()
+
+    def server_close(self):
+        super().server_close()
+        path = getattr(self, "_socket_path", None)
+        if path:
+            try:
+                os.unlink(path)
+            except FileNotFoundError:
+                pass
 
     def start(self):
         threading.Thread(target=self.serve_forever, args=(0.2,), daemon=True).start()

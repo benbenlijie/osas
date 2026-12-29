@@ -11,7 +11,7 @@ class TestEditor(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
-        self.root = Path(d.name) / 'tree'
+        self.root = Path(d.name).resolve() / 'tree'
         self.root.mkdir()
         self.p = self.root / 'a.py'
         self.data = b'aaa\r\nx\n'

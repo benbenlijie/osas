@@ -1,21 +1,24 @@
 """OSAS Alpha 7.1 · testbox8.py · 工作树原生 unittest 测试入口"""
 
+import json
 import re
 import stat
 import subprocess
 from pathlib import Path
 
 from isolate71 import _HEAD
+import macsandbox
 
 
 _SCRIPT = """import unittest,sys
-sys.path.insert(0,'/work')
-if __import__('os').path.isdir('/work/src'): sys.path.insert(1,'/work/src')
+work=__import__('os').environ.get('OSAS_WORK','/work')
+sys.path.insert(0,work)
+if __import__('os').path.isdir(work+'/src'): sys.path.insert(1,work+'/src')
 suite = unittest.defaultTestLoader.loadTestsFromNames(sys.argv[1:])
 if suite.countTestCases():
     if any(not sub.countTestCases() for sub in suite): sys.exit(43)
     for name in sys.argv[1:]:
-        if getattr(sys.modules.get(name), '__file__', None) != '/work/' + name.replace('.', '/') + '.py':
+        if getattr(sys.modules.get(name), '__file__', None) != work + '/' + name.replace('.', '/') + '.py':
             sys.exit(42)
 if not suite.countTestCases():
     sys.exit(43)
@@ -47,13 +50,18 @@ def run_suite(snapshot, names, *, trace_files=None, timeout=15):
     except (OSError, RuntimeError) as exc:
         raise ValueError('invalid snapshot path') from exc
 
+    dotted = [name[:-3].replace('/', '.') for name in names]
+    if macsandbox.available():
+        return _run_macos(snapshot, dotted, trace_files, timeout)
+
     command = [
         *_HEAD, str(snapshot), '/work', '--chdir', '/work',
+        '--ro-bind', '/usr/share/zoneinfo', '/usr/share/zoneinfo',
         '--tmpfs', '/tmp', '--remount-ro', '/', '--',
         '/usr/bin/prlimit', '--nproc=1:1', '--as=268435456:268435456',
         '--cpu=8:8', '--fsize=2097152:2097152', '--core=0:0', '--',
         '/usr/bin/python3.10', '-ISB', '-c', _SCRIPT,
-        *(name[:-3].replace('/', '.') for name in names),
+        *dotted,
     ]
     if trace_files is not None:
         return _diagnose(command, snapshot, trace_files, timeout)
@@ -70,19 +78,49 @@ def run_suite(snapshot, names, *, trace_files=None, timeout=15):
     return {0: 'PASS', 42: 'FAIL', 43: 'EMPTY'}.get(result.returncode, 'UNAVAILABLE')
 
 
+def _run_macos(snapshot, dotted, trace_files, timeout):
+    try:
+        if trace_files is None:
+            code, _ = macsandbox.run_python(snapshot, _SCRIPT, dotted, timeout=timeout)
+            return {0: 'PASS', 42: 'FAIL', 43: 'EMPTY'}.get(code, 'UNAVAILABLE')
+        import fault84
+        from supervise4 import unique_fields
+        from transport import safe
+
+        module = safe(Path(__file__).resolve().with_name('fault84.py'))
+        script = module.read_text(encoding='utf-8') + '\n_MODULE = _NESTED\n' + _TRACE
+        code, payload = macsandbox.run_python(
+            snapshot, script, dotted, timeout=timeout, capture=True
+        )
+        if code != 42:
+            return {0: 'PASS', 43: 'EMPTY', 44: 'INCOMPLETE'}.get(code, 'UNAVAILABLE'), []
+        if len(payload) > 4096:
+            return 'INVALID', []
+        rows = json.loads(payload, object_pairs_hook=unique_fields)
+        fault84.validate(rows, trace_files, nested=True)
+        return 'FAIL', rows
+    except subprocess.TimeoutExpired:
+        return 'TIMEOUT', []
+    except OSError:
+        return 'UNAVAILABLE', []
+    except (TypeError, ValueError, RecursionError):
+        return 'INVALID', []
+
+
 # Same runner limits, a separate invocation, and a non-authoritative failure-only channel.
 # Redirect ordinary test output to the null stream before importing any checkout code.
 _TRACE = """
 import os, sys, json, unittest
 channel = os.dup(1)
 os.dup2(2, 1)
-sys.path.insert(0, '/work')
-if os.path.isdir('/work/src'): sys.path.insert(1,'/work/src')
+work = os.environ.get('OSAS_WORK', '/work')
+sys.path.insert(0, work)
+if os.path.isdir(work + '/src'): sys.path.insert(1, work + '/src')
 suite = unittest.defaultTestLoader.loadTestsFromNames(sys.argv[1:])
 if suite.countTestCases():
     if any(not sub.countTestCases() for sub in suite): sys.exit(43)
     for name in sys.argv[1:]:
-        if getattr(sys.modules.get(name), '__file__', None) != '/work/' + name.replace('.', '/') + '.py':
+        if getattr(sys.modules.get(name), '__file__', None) != work + '/' + name.replace('.', '/') + '.py':
             sys.exit(42)
 if not suite.countTestCases():
     sys.exit(43)
