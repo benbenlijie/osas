@@ -140,9 +140,94 @@ class Driver:
             )
         else:
             obj = reply81(c)
+        if obj.get("worked") is True:
+            obj["disclosure"] = dict(facts=[], unknowns=[])
+        if phase == "REVIEW":
+            obj["dispositions"] = {}
         return self.sessions.setdefault(
             role, "ses_123456789" + role if engine == "opencode" else str(uuid.uuid4())
         ), json.dumps(dict(tag=tag, **obj))
+
+
+@pytest.mark.parametrize("mode", ["missing", "unbound", "ignore", "false-pass", "stale-fix", "open", "resolved"])
+def test_ledger_worktree_gate(fresh, mode):
+    from copy import deepcopy
+    import supervision81
+    from supervise4 import digest
+
+    class LedgerDriver(Driver):
+        def __call__(self, *args, **kwargs):
+            sid, raw = super().__call__(*args, **kwargs)
+            ctx, obj = self.calls[-1], json.loads(raw)
+            phase = ctx["supervisionPhase"]
+            previous = ctx.get("evidenceLedger")
+            if phase == "PLAN" and previous:
+                obj["order"]["method"] = "fix"
+            if phase == "WORK" and previous and "tools" in obj:
+                for tool in obj["tools"]:
+                    if tool["tool"] == "replace_source":
+                        tool.update(old="value = 2", new="value = 1 + 1")
+            if obj.get("worked") and not previous:
+                if mode == "missing":
+                    obj.pop("disclosure")
+                else:
+                    obj["disclosure"] = dict(unknowns=["alternate inputs"], facts=[
+                        dict(ac="AC01", path="demo/value.py", kind="critical",
+                             quote="missing" if mode == "unbound" else "value = 2",
+                             interpretation="Direct assignment fails the review criterion."),
+                    ])
+            if phase == "REVIEW":
+                state = ctx["evidenceLedger"]
+                ledger = state["items"]["AC01"]["ledger"]
+                key, = ledger["critical"]
+                assert ledger["observations"][key]["observation"] == "value = 2"
+                if not previous.get("unknowns"):
+                    obj["checks"]["AC01"]["quote"] = "value = 1 + 1"
+                    obj["evidence"]["demo/value.py"] = "value = 1 + 1"
+                    obj["dispositions"] = {
+                        key: dict(status="resolved", reason="Uses an expression.", quote="value = 1 + 1")
+                    }
+                else:
+                    assert state["unknowns"] == ["alternate inputs"]
+                    if mode == "stale-fix":
+                        obj["dispositions"] = {
+                            key: dict(status="resolved", reason="Tests pass.", quote="value = 2")
+                        }
+                    elif mode != "ignore":
+                        obj["dispositions"] = {key: dict(status="open", reason="Candidate must change.")}
+                        if mode != "false-pass":
+                            obj["checks"]["AC01"]["verdict"] = "REVISE"
+                            obj.pop("evidence")
+            return sid, json.dumps(obj)
+
+    m, repo = fresh
+    m.start(options(m, repo) | dict(criteria="return 2 from an expression"), None)
+    driver = LedgerDriver()
+    if mode == "open":
+        with patch("engines5.turn", driver):
+            for _ in range(25):
+                assert m.step()
+                s = m.view()["project"]
+                if s["review"] or s["status"] != "RUNNING":
+                    break
+    else:
+        s = drive(m, driver)
+    if mode in ("missing", "unbound", "ignore", "false-pass", "stale-fix"):
+        assert s["status"] == "RECONCILE" and not s.get("ticket")
+    elif mode == "open":
+        assert s["phase"] == "PLAN" and s["review"]["AC01"]["verdict"] == "REVISE"
+        assert not s.get("ticket")
+    else:
+        assert s["status"] == "OWNER" and s["ticket"]["kind"] == "execute", s["notice"]
+        changed = deepcopy(s)
+        changed["evidenceLedger"]["review"]["receipt"] = "stale"
+        with pytest.raises(ValueError):
+            supervision81.final_seal(changed)
+        changed = deepcopy(s)
+        changed["testReceipt"]["draftSha"] = digest({"demo/value.py": "value = 2"})
+        with pytest.raises(ValueError):
+            supervision81.final_seal(changed)
+        assert s["finalSeal"] == supervision81.final_seal(s)
 
 
 def test_auto(fresh):

@@ -152,7 +152,7 @@ def test_controller_tools_and_retest(tree, monkeypatch):
                     )
                 )
             assert result["result"]["status"] == "PASS" and (work / "value.py").read_text() == "value = 2\n"
-            return sid, json.dumps(dict(tag=tag, worked=True))
+            return sid, json.dumps(dict(tag=tag, worked=True, disclosure=dict(facts=[], unknowns=[])))
         if ctx["phase"] == "REVIEW":
             assert "+value = 2" in ctx["verifiedDiff"] and ctx["isolatedTests"]["status"] == "PASS"
             return sid, json.dumps(
@@ -160,6 +160,7 @@ def test_controller_tools_and_retest(tree, monkeypatch):
                     tag=tag,
                     checks={"AC01": dict(verdict="PASS", reason="read back", quote="value = 2")},
                     evidence={"value.py": "value = 2"},
+                    dispositions={},
                 )
             )
         return driver(folder.parent / role, engine, model, sid, text, timeout, cancel)
@@ -222,7 +223,7 @@ def test_cannot_claim_a_text_only_delivery(tree, monkeypatch):
         ctx = json.loads(text.splitlines()[1])
         tag = text.rsplit('"tag":"', 1)[1].split('"')[0]
         if ctx["phase"] == "WORK":
-            return sid, json.dumps(dict(tag=tag, worked=True))
+            return sid, json.dumps(dict(tag=tag, worked=True, disclosure=dict(facts=[], unknowns=[])))
         return orig(
             folder.parent / ("main" if folder == work else "supervisor"),
             engine,

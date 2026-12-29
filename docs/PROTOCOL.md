@@ -57,6 +57,14 @@
 - `target.files[path]=null` 表示冻结的新增或移动目标路径尚不存在；删除源与移动源保留基线摘要，候选映射中为 `null`。Main 在 WORK 先读已有依据，再用 `create_source(path,content)`、`move_source(path,before,to)` 或 `delete_source(path,before)` 独占操作；控制器检查授权、父目录、最新摘要和回读，记录 `before`、`after`（删除为 `null`）及移动目标。新建或移动后的文件再修改须满足已读与最新摘要约束。`verify_chain` 回查工具顺序、摘要及实际工作树；最后一次编辑后须运行固定测试。缺新增文件不准交付。补丁以 `/dev/null` 标识新增、删除或移动两端，导出不暂存；独立批准合并时才暂存精确变更路径并核查范围。
 - `form.allowMerge` 默认关闭，只有自动工作区可启用。导出不授予合并权限。合并需另一次 `control`：`action=merge`，匹配 job、final 票和独立操作摘要，绑定分支、基线、导出摘要、审批时限与提案；在途阶段 `MERGE`。成功后写 `merged` 并转 DONE；中断、回读或基线不确定转 RECONCILE，禁止重试。`accept` 只验收补丁。详见[操作边界](OPERATIONS.md#intake86)。
 
+### 严格工作树证据账本
+
+新建严格 Worktree 项目由控制器冻结 `config.evidenceLedger`。旧项目保持原有协议。无需新增模型轮次或权限。
+
+- Main 在已有 `WORK` 终态提交 `{tag, worked:true, disclosure:{facts,unknowns}}`。事实最多 12 条，每条含 `ac`、`path`、`quote`、`kind`（`support`、`counter`、`critical`）及 `interpretation`。未验证事项最多 8 条。没有发现时提交空数组。控制器核对验收项及当前回读候选中的原文，按验收项、候选摘要、路径及引文合并相同来源。不同引文不代表独立验证，条数不参与放行。
+- Supervisor 在 `REVIEW` 读取原始观察、解释和未验证事项。回复新增 `dispositions`，键覆盖全部关键反证。仍开放的反证须说明原因并让对应验收项为 `REVISE`。关闭须引用后续候选中同一文件的修复原文，同时原引文已消失，当前隔离复测通过。复测只证明固定测试覆盖的行为，修复理由仍须 Supervisor 核对。该规则只支持候选内可引用的事实。
+- 新候选保留关键反证并重新复核关闭依据。旧候选的支持证据不能证明当前候选通过。最终监督摘要绑定当前账本、逐条处置和测试回执，导出、合并、确认交付仍走原有审批。
+
 ### 8.15 有界自主推进
 
 - `/api/view` 的 `budgets.standard` 和 `budgets.continuous` 均由 `runway85.budget(bool)` 生成，包含 `minutes`（默认值兼硬上限）、`maxCalls`（默认请求预算）、`interval`（默认分钟）和 `callCeiling`（请求硬上限）。自动工作区新表单预选自动派单和长期模式，默认 1,440 次、1,440 分钟、每 15 分钟复核。只有 `continuous=true + treeWrite=true + authority=auto` 才能用 4,800 次、1,440 分钟上限；普通模式上限 80 次、480 分钟。启动仍须显式提交整数预算、实际工作区授权和费用同意；默认值不补齐缺失的授权。`deadline=created+60*minutes`，不滑动续时。`DISCOVER` 的 `maxItems` 受预算约束且最多为 10；不修改已冻结的 AC。`PLAN` 遇到写入前的 Main 阻塞且 `inspectable` 非空时，原 Supervisor 可额外回复 `{inspect:[...],tag}`，仅取不可编辑的已授权源码；其摘要、轮次和 AC 记入 `run85.research`。下轮同一角色读取 `additionalSources`，不能将补查当作新授权。

@@ -114,6 +114,10 @@ class Scenario:
                 )
                 if issue == "misbound":
                     obj["diagnosis"]["line"] = 3
+        if obj.get("worked") is True:
+            obj["disclosure"] = dict(facts=[], unknowns=[])
+        if phase == "REVIEW":
+            obj["dispositions"] = {}
         raw = json.dumps(dict(tag=tag, **obj), ensure_ascii=False)
         if phase == "SURVEY" and issue in ("format", "double", "stale", "timeout", "missing", "duplicate"):
             if issue == "timeout":

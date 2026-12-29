@@ -43,7 +43,8 @@ def decode(reply, tag):
 
     obj = json.loads(reply, object_pairs_hook=unique_fields)
     check(type(obj) is dict and obj.pop("tag", None) == tag, "工作树工具回执过期")
-    if set(obj) == {"worked"} and obj["worked"] is True or set(obj) == {"ask"}:
+    if (set(obj) in ({"worked"}, {"worked", "disclosure"}) and obj["worked"] is True
+            or set(obj) == {"ask"}):
         return None
     check(
         set(obj) == {"tools"} and type(obj["tools"]) is list and 1 <= len(obj["tools"]) <= 8,

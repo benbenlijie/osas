@@ -12,6 +12,7 @@ import recovery84
 import handover88
 import roadmap85
 import goal_runtime
+import ledger_runtime
 from brief83 import validate_brief
 from recall82 import validate_usage
 from evidence81 import choose_baseline, validate_survey
@@ -564,6 +565,7 @@ def final_seal(s):
             s["checkpoints"],
             s["reviewSha"],
             s["review"],
+            *([ledger_runtime.final_evidence(s)] if s["config"].get("evidenceLedger") else []),
             s["sessions"],
             s["calls"],
             s.get("repair84"),

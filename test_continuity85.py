@@ -75,6 +75,10 @@ class Driver:
             )
             if verdict == "PASS":
                 obj["evidence"] = {"value.py": "value = 2"}
+        if obj.get("worked") is True:
+            obj["disclosure"] = dict(facts=[], unknowns=[])
+        if phase == "REVIEW":
+            obj["dispositions"] = {}
         tag = text.rsplit('"tag":"', 1)[1].split('"')[0]
         return self.sessions.setdefault(role, str(uuid.uuid4())), json.dumps(dict(tag=tag, **obj))
 

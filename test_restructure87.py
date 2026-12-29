@@ -139,6 +139,10 @@ class RouteDriver:
             }
         else:
             obj = reply81(c)
+        if obj.get("worked") is True:
+            obj["disclosure"] = dict(facts=[], unknowns=[])
+        if phase == "REVIEW":
+            obj["dispositions"] = {}
         return self.sessions.setdefault(role, str(uuid.uuid4())), json.dumps(dict(tag=tag, **obj))
 
 
