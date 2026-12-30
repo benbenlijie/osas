@@ -424,6 +424,13 @@ def outstanding(s):
     return next((k for k in s["config"]["acs"] if s["review"].get(k, {}).get("verdict") != "PASS"), None)
 
 
+def patch_verification(s):
+    """Summarize independent test receipts only, excluding the worktree tool runs."""
+    history = s.get("testHistory", [])
+    return dict(test_runs=len(history), failed_runs=sum(r["status"] == "FAIL" for r in history),
+                owner_feedback=len(s["decisions"]))
+
+
 def review_keys(s):
     if not s["config"].get("target") and not s["config"].get("oversight"):
         return list(s["config"]["acs"])
@@ -1049,6 +1056,8 @@ class Manager:
             current = copy.deepcopy(current)
             if current:
                 current.pop("seen86", None)
+                if current["status"] == "PATCH_READY":
+                    current["patchVerification"] = patch_verification(current)
                 if (current.get("pending") or {}).get("role") in ("main", "supervisor"):
                     if current["status"] in ("RUNNING", "PAUSED"):
                         current["requestClock"] = self.request_clock(current, time.time())

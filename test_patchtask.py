@@ -43,6 +43,7 @@ def test_patch_ready_without_acceptance(proposals):
     assert not s["ticket"] and not any(e["kind"] == "owner" for e in s["events"])
     assert (repo / "demo/value.py").read_text() == "value = 1\n"
     result = d.execute("osas_get_task", RID)
+    assert result["verification"] == dict(test_runs=1, failed_runs=0, owner_feedback=0)
     assert result["test"] == "PASS" and not result["owner_accepted"] and not result["applied"]
     assert (m.root / result["artifact"]).read_text() == s["preview"]
     assert result == d.execute("osas_prepare_task", TASK)
@@ -120,7 +121,9 @@ def test_no_retry_or_delivery_on_uncertain_export(proposals, failure, monkeypatc
     else:
         s["testReceipt"]["status"] = "FAIL"
     assert m.step() and s["status"] == "RECONCILE"
-    assert not m.step() and "artifact" not in d.execute("osas_get_task", RID)
+    assert not m.step()
+    status = d.execute("osas_get_task", RID)
+    assert "artifact" not in status and "verification" not in status
     assert targets6.patch_file(m.root, s).exists() == (failure == "unknown")
 
 
@@ -177,6 +180,8 @@ def test_browser_one_click_patch(fresh, monkeypatch):
             m.run()
             await expect(page.locator("#patchHeading")).to_contain_text("未应用")
             result = (await client.call_tool("osas_get_task", RID)).structuredContent["result"]
+            await expect(page.locator("#patchReceipt")).to_contain_text("独立复测 1 次，失败 0 次，最终通过")
+            assert result["verification"] == dict(test_runs=1, failed_runs=0, owner_feedback=0)
             assert result["status"] == "PATCH_READY" and not result["applied"] and not result["owner_accepted"]
             async with page.expect_download() as download:
                 await page.click("#getPatch")
@@ -270,6 +275,36 @@ def test_failure_is_redacted_read_only_and_never_retried(proposals, monkeypatch)
     assert status == d.execute("osas_prepare_task", TASK) and calls == [1]
 
 
+def test_interrupted_main_ready_is_not_redispatched_after_restart(proposals):
+    class Interrupted(Driver):
+        def __call__(self, folder, *args, **kwargs):
+            if folder.name == "main":
+                raise KeyboardInterrupt
+            return super().__call__(folder, *args, **kwargs)
+
+    d, _, approval = proposals
+    d.owner(approval)
+    m = d.manager
+    with pytest.raises(KeyboardInterrupt):
+        drive(m, Interrupted())
+    original = m.projects[m.active]
+    assert original["pending"]["phase"] == "READY" and "main" not in original["sessions"]
+    assert original["calls"] == len(original["receipts"]) + 1
+    m.close()
+    restored = project5.Manager(m.root)
+    try:
+        desk = delegate814.Desk(restored)
+        desk.owner(dict(action="enable"))
+        status = desk.execute("osas_get_task", RID)
+        assert status["status"] == "RECONCILE" and status["retry_allowed"] is False
+        assert status["needs_owner"] and "artifact" not in status and "verification" not in status
+        assert not restored.step() and status == desk.execute("osas_prepare_task", TASK)
+        assert restored.projects[restored.active]["pending"] == original["pending"]
+        assert status["calls"] == original["calls"]
+    finally:
+        restored.close()
+
+
 def test_readonly_main_question_resumes_with_same_scope(proposals):
     import json
 
@@ -313,6 +348,7 @@ def test_readonly_main_question_resumes_with_same_scope(proposals):
     m.control(m.active, "feedback", drift["ticket"]["id"], "Main authors changes, controller validates.")
     final = drive(m, driver)
     assert final["status"] == "PATCH_READY" and len(final["decisions"]) == 2
+    assert d.execute("osas_get_task", RID)["verification"] == dict(test_runs=1, failed_runs=0, owner_feedback=2)
     assert final["sessions"] == first["sessions"] and final["seal"] == first["seal"]
     assert final["deadline"] == first["deadline"] and final["calls"] > first["calls"]
     assert (repo / "demo/value.py").read_text() == "value = 1\n"
@@ -405,7 +441,8 @@ def test_candidate_failed_fixed_test_cannot_export(proposals):
     assert not s.get("patchGate") and not targets6.patch_file(m.root, s).exists()
 
 
-def test_multifile_failed_candidate_reworked_from_readback(proposals):
+@pytest.mark.parametrize("refuse_rework", [False, True])
+def test_multifile_failed_candidate_reworked_from_readback(proposals, refuse_rework):
     """The second candidate changes one file and preserves the other file's first edit."""
     import json
 
@@ -429,6 +466,9 @@ def test_multifile_failed_candidate_reworked_from_readback(proposals):
                     reply["scope"]["quotes"]["other.py"] = "value = 0"
             elif phase == "PLAN" and ctx["failedMethods"]:
                 reply["order"]["method"] = "correct"
+            elif phase == "ACK" and ctx["isolatedTests"] and refuse_rework:
+                assert ctx["isolatedTests"]["status"] == "FAIL"
+                reply = dict(tag=reply["tag"], ask="Cannot accept this repair")
             elif phase == "WORK":
                 if ctx["isolatedTests"] is None:
                     reply["candidate"][0]["new"] = "3"
@@ -445,6 +485,15 @@ def test_multifile_failed_candidate_reworked_from_readback(proposals):
     d.owner(approval)
     m = d.manager
     view = drive(m, Rework())
+    if refuse_rework:
+        s = m.projects[m.active]
+        assert view["status"] == "OWNER" and view["ticket"]["kind"] == "question"
+        assert s["receipts"][-1]["phase"] == "ACK" and not s["pending"]
+        assert len(s["workLog"]) == 1 and s["testReceipt"]["status"] == "FAIL"
+        assert not m.step() and not targets6.patch_file(m.root, s).exists()
+        status = d.execute("osas_get_task", RID)
+        assert status["needs_owner"] and "verification" not in status and "artifact" not in status
+        return
     assert view["status"] == "PATCH_READY", (view["notice"], view["events"][-3:])
     s = m.projects[m.active]
     assert [r["status"] for r in s["testHistory"]] == ["FAIL", "PASS"]
@@ -452,4 +501,6 @@ def test_multifile_failed_candidate_reworked_from_readback(proposals):
     assert s["draft"] == {"demo/value.py": "value = 2\n", "other.py": "value = 2\n"}
     assert not s["decisions"] and not any(e["kind"] == "owner" for e in s["events"])
     assert (repo / "other.py").read_text() == "value = 0\n"
-    assert d.execute("osas_get_task", RID)["changed_files"] == 2
+    result = d.execute("osas_get_task", RID)
+    assert result["changed_files"] == 2
+    assert result["verification"] == dict(test_runs=2, failed_runs=1, owner_feedback=0)

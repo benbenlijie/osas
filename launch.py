@@ -15,6 +15,7 @@ import webbrowser
 from project5 import Manager, TERMINAL
 import catalog812
 import delegate814
+import owner_forms
 import local814
 import checkup812
 import repository86
@@ -82,6 +83,10 @@ class Page(BaseHTTPRequestHandler):
                 with m.lock:
                     result = m.view(data.get("id"))
                     result["agent814"] = server.desk.panel()
+            elif self.path == "/api/owner-form" and type(data) is dict:
+                result = server.owner_forms.issue(data)
+            elif self.path == "/api/owner-answer" and type(data) is dict:
+                result = server.owner_forms.resolve(data)
             elif self.path == "/api/agent" and type(data) is dict:
                 result = server.desk.owner(data)
             elif self.path == "/api/models" and type(data) is dict and set(data) in ({"engine"},{"engine","refresh"}):
@@ -157,6 +162,7 @@ def serve(manager):
     server.key = secrets.token_hex(32)
     server.manager = manager
     server.desk = delegate814.Desk(manager)
+    server.owner_forms = owner_forms.OwnerForms(server.desk)
     server.catalog = catalog812.Catalog()
     return server
 

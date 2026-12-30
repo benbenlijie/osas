@@ -565,7 +565,9 @@ function render(data){
  $('getPatch').hidden=!readyPatch;
  if(readyPatch||changeReason){
   text('patchHeading',readyPatch?'补丁已就绪 · 未应用 · 尚未业务验收':'调用方请求变更 · 已暂停');
-  text('patchReceipt',readyPatch?`独立复测通过 · 修改 ${current.result.receipt.changedFiles} 个文件 · job-${current.id}/review.patch · SHA-256 ${current.result.receipt.resultSha}`:`${changeReason}。权限未改变，继续仅执行原方案。如需变更，请结束后重新提交。`);
+  const v=current.patchVerification;
+  const verification=v?`独立复测 ${v.test_runs} 次，失败 ${v.failed_runs} 次，最终通过 · Owner 反馈 ${v.owner_feedback} 次`:'独立复测通过';
+  text('patchReceipt',readyPatch?`${verification} · 修改 ${current.result.receipt.changedFiles} 个文件 · job-${current.id}/review.patch · SHA-256 ${current.result.receipt.resultSha}`:`${changeReason}。权限未改变，继续仅执行原方案。如需变更，请结束后重新提交。`);
  }
  if(!current)return;
  const s=current, c=s.config, t=s.ticket, locked=s.id!==active||['DONE','STOPPED','PATCH_READY'].includes(s.status);

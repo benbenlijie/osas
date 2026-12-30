@@ -123,7 +123,7 @@ class Proposals:
                 receipt = s["result"]["receipt"]
                 out.update(artifact="job-" + s["id"] + "/review.patch", sha256=receipt["resultSha"],
                            head=receipt["head"], changed_files=receipt["changedFiles"], applied=False,
-                           owner_accepted=False)
+                           owner_accepted=False, verification=project5.patch_verification(s))
             return out
         if rid in self.history:
             original, status = self.history[rid]
