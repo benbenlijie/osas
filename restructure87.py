@@ -30,7 +30,7 @@ def is_doc(path):
 
 def is_test(path):
     name = Path(path).name
-    return name.startswith("test_") or name.endswith(("_test.py", ".test.js", ".spec.js"))
+    return name.startswith("test_") or name.endswith(("_test.py", ".test.js", ".spec.js", ".test.cjs", ".spec.cjs"))
 
 
 def _layout(path):

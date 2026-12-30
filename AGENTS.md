@@ -2,7 +2,7 @@
 
 ## Repository Status
 
-This is the OSAS (`3.2.0-alpha.8.16`) Git repository: a local-first, single-user
+This is the OSAS (`3.2.0-alpha.8.17`) Git repository: a local-first, single-user
 agent console built with Python 3.10+ and Node.js, with Linux and macOS
 deployment support. It contains application code, regression tests, browser
 tests, and documentation. Do not treat it as an empty or unconfigured repository.
@@ -37,7 +37,7 @@ umask 077
 export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
 python3 -B -m pytest -q -p no:cacheprovider \
   test_agent815.py test_mcp814.py test_watch85.py test_scope86.py
-python3 -B -m pytest -q -p no:cacheprovider test_taskplan.py test_patchtask.py test_owner_forms.py
+python3 -B -m pytest -q -p no:cacheprovider test_taskplan.py test_patchtask.py test_patchchange.py test_patch_p3.py test_owner_forms.py
 node test.js
 python3 -B test.py
 ```

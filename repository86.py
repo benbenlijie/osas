@@ -172,7 +172,7 @@ def describe(root, base, files):
         n
         for n in editable
         if n not in disabled
-        and ("quickjs" in kinds if n.endswith(".js") else bool(kinds & {"unittest", "pytest"}))
+        and ("quickjs" in kinds if n.endswith((".js", ".cjs")) else bool(kinds & {"unittest", "pytest"}))
     ]
     reason = ""
     if missing and not tests:

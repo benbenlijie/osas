@@ -1,7 +1,16 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OSAS · 项目控制台</title><link rel="stylesheet" href="/style.css"><script defer src="/journey83.js"></script><script defer src="/memory82.js"></script><script defer src="/panel812.js"></script><script defer src="/app.js"></script></head>
-<body><header><div class="bar"><div class="logo"><svg width="33" height="33" viewBox="0 0 36 36" aria-hidden="true"><g stroke="#87e6cc" fill="none" stroke-width="2.6"><path d="M3 12 18 3 33 12 18 21Z"/><path d="m3 18 15 9 15-9M3 24l15 9 15-9"/></g></svg> OSAS</div><span class="alpha">3.2 / Alpha 8.16</span><div class="spacer"></div><span id="health">正在连接</span><button id="exit">退出服务</button></div></header>
+<body><header><div class="bar"><div class="logo"><svg width="33" height="33" viewBox="0 0 36 36" aria-hidden="true"><g stroke="#87e6cc" fill="none" stroke-width="2.6"><path d="M3 12 18 3 33 12 18 21Z"/><path d="m3 18 15 9 15-9M3 24l15 9 15-9"/></g></svg> OSAS</div><span class="alpha">3.2 / Alpha 8.17</span><div class="spacer"></div><span id="health">正在连接</span><button id="exit">退出服务</button></div></header>
 <main><div id="error" role="alert" hidden></div>
 <nav><button id="create" class="tab on">新建项目</button><button id="current" class="tab">运行看板</button><div class="spacer"></div><select aria-label="项目记录" id="history"><option>项目记录</option></select></nav>
+<section id="exceptionQueue" hidden aria-labelledby="exceptionTitle">
+<h2 id="exceptionTitle">待处理事项</h2>
+<p id="exceptionSummary" role="status"></p>
+<div id="changeCard" hidden>
+<pre id="changeDiff"></pre>
+<p>仅影响这次补丁任务。已用额度不重置，仓库、模型、固定测试规则及交付方式不变。不合并、不推送。拒绝或暂不处理均保持停止派发，时间继续计算。</p>
+<div class="line controls"><button type="button" class="primary" id="approveChange">批准本项并继续（可能计费）</button><button type="button" id="rejectChange">拒绝本项</button></div>
+</div>
+</section>
 <details id="desk814"><summary>Agent 接入 · MCP　<span id="mcpState">默认关闭</span></summary>
 <p class="note">仅供可信的本机 Agent。开启后，同一系统账号的客户端可查看本版项目名称、状态、角色链接及 MCP 答复，并提交一条待审核需求。关闭会清除待办、撤销委托，不会中止已发出的请求。重开服务需重新启用。</p>
 <div class="line"><button id="toggleMcp" type="button" disabled>开启 MCP</button><button id="revokeMcp" hidden type="button">撤销委托</button><button type="button" id="manageMcp" hidden>委托当前项目的消息与暂停</button></div>
@@ -9,7 +18,7 @@
 <section id="patchCard" hidden>
 <h2>单次补丁任务</h2><pre id="patchGoal"></pre><p id="planSummary"></p>
 <div id="patchTerms" hidden>
-<p>允许双 Codex 会话处理需求、必要源码和反馈，可能计费，金额未知。同账号 MCP 客户端可申请一次变更并暂停，只有你能继续。允许创建独立 Git 分支与工作树，Main 仅编写文本候选，控制器校验后在独立工作树修改已有实现或测试，按选定的固定测试断网复测并在预算内返工。</p>
+<p>允许双 Codex 会话处理需求、必要源码和反馈，可能计费，金额未知。同账号 MCP 客户端可申请变更并暂停，每次增量均须本人确认。允许创建独立 Git 分支与工作树，Main 仅编写文本候选，控制器校验后在独立工作树修改已有实现或测试，按选定的固定测试断网复测并在预算内返工。</p>
 <p>验证和监督复核通过后自动导出私有补丁。原分支源码不变，不提交、合并、推送或发布。禁止增删移动文件和临时命令。越界、预算耗尽、证据冲突或结果未知时停止。</p>
 <details><summary>模型、路径、测试候选与方案摘要</summary><pre id="patchDetail"></pre></details>
 </div>

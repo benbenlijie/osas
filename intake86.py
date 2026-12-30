@@ -7,6 +7,7 @@ import time
 
 import agent8
 from channel import check
+import taskplan
 from job6 import read_file
 import prepare8
 import repository86
@@ -101,7 +102,7 @@ def _batches(repo):
 
 def prompt(s, tag):
     c = s["config"]
-    r = c["repository"]
+    r = taskplan.repository(s)
     seen = s.get("seen86", {})
     editable = list(r["editable"])
     if r.get("allowDocs"):
@@ -127,7 +128,7 @@ def prompt(s, tag):
         limit=r["limit"],
         seen=seen,
         inspectRemaining=_batches(r) - s.get("reads86", 0),
-        requestsLeft=c["maxCalls"] - s["calls"] - 1,
+        requestsLeft=taskplan.max_calls(s) - s["calls"] - 1,
     )
     if c.get("adopt"):
         import takeover89
@@ -158,6 +159,8 @@ def prompt(s, tag):
         "edits 是 editable 子集。整个变更范围至少含一个非测试实现，修改与新建合计不超过 limit；需补测试时将对应测试也列入 edits。tests 从 tests 列表选1到8个，包括所有要编辑的测试。"
         "quotes 精确覆盖两者并集，每条逐字1到200字符，reason 1到500字符。"
     )
+    if c.get("patchPlan"):
+        instructions += " 若最小必要范围仍超过 limit，可按同一格式提交完整选单并在 reason 说明，控制器暂停等待本人增量授权，不能自行执行。"
     if r["allowCreate"] or r.get("allowDocs"):
         kind = []
         if r["allowCreate"]:
@@ -207,7 +210,7 @@ def prompt(s, tag):
 
 def accept(s, req, raw, files):
     c = s["config"]
-    r = c["repository"]
+    r = taskplan.repository(s)
     obj = json.loads(raw, object_pairs_hook=unique_fields)
     check(
         type(obj) is dict
@@ -250,10 +253,19 @@ def accept(s, req, raw, files):
         )
     check(set(obj) == {"scope"}, "只接收工作区范围")
     plan = obj["scope"]
-    create, engines = profile87.validate(plan, r, seen)
+    # Check every other constraint before presenting an over-limit scope. Never allocate it here.
+    edits = plan.get("edits") if type(plan) is dict else None
+    extra = (len(edits) - r["limit"] if c.get("patchPlan") and c.get("candidateMode")
+             and type(edits) is list and r["limit"] < len(edits) <= taskplan.ceilings()["files"] else 0)
+    profile87.validate(plan, dict(r, limit=r["limit"] + extra), seen)
     check(all(files[n] == v for n, v in seen.items()), "取证来源变化")
     check(sum(len(seen[n]) for n in plan["edits"]) <= 96000, "所选编辑范围过大")
-    s["scope86"] = dict(plan=plan, items=items, source=s["seal"], turn=req["tag"])
+    record = dict(plan=plan, items=items, source=s["seal"], turn=req["tag"])
+    if extra:
+        taskplan.propose(s, dict(field="files", add=extra, base_revision=s["rev"],
+                                 reason=plan["reason"], scope=record), time.time())
+        return ""
+    s["scope86"] = record
     s["phase"] = "PREPARE"
     return ""
 
@@ -261,14 +273,14 @@ def accept(s, req, raw, files):
 def sufficient(s, now):
     c = s["config"]
     n = len(s["scope86"]["items"])
-    return c["maxCalls"] - s["calls"] >= minimum(c, n) and s["deadline"] - now > 17 + (
+    return taskplan.max_calls(s) - s["calls"] >= minimum(c, n) and s["deadline"] - now > 17 + (
         60 * (n - 1) * c["interval"] if c["paced"] else 0
     )
 
 
 def prepare(s, folder):
     c = s["config"]
-    r = c["repository"]
+    r = taskplan.repository(s)
     record = s["scope86"]
     plan = record["plan"]
     seen = s["seen86"]

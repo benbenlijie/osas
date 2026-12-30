@@ -6,6 +6,7 @@ import secrets
 import time
 
 from channel import check
+import taskplan
 import engines5
 import events815
 import reserve815
@@ -51,6 +52,7 @@ class Desk:
                 enabled=self.enabled,
                 draft=copy.deepcopy(self.draft),
                 patch=self.patches.panel(),
+                change=self.patches.change_card(), exceptions=self.patches.exceptions(),
                 manage=self.manage,
                 grant=self.grant["summary"].copy() if self.grant else None,
             )
@@ -62,15 +64,21 @@ class Desk:
             self.expire()
             check(not m.broken and not m.shutdown.is_set(), "服务不可用")
             action = data["action"]
-            if action in ("enable", "disable"):
+            if action in ("approveChange", "rejectChange"):
+                self.patches.decide_change(data)
+            elif action in ("enable", "disable"):
                 self.enabled = action == "enable"
-                if not self.enabled:
+                if self.enabled:
+                    self.patches.recheck()
+                else:
                     self.patches.finish("CANCELLED")
                     self.epoch = secrets.token_hex(16)
                     self.grant = self.draft = self.manage = self.paused = None
             else:
                 check(self.enabled, "请先开启 MCP")
-                if action in ("startPatch", "rejectPatch", "revisePatch"):
+                if action == "forgetPatch":
+                    self.patches.forget()
+                elif action in ("startPatch", "rememberPatch", "rejectPatch", "revisePatch"):
                     self.patches.decide(data)
                 elif action == "revoke":
                     self.grant = self.manage = self.paused = None
@@ -309,21 +317,22 @@ class Desk:
             ),
             request_id=s.get("submission814", {}).get("request_id"),
             phase=s["phase"],
-            decision=(s["ticket"] or {}).get("kind"),
-            needs_owner=bool(s["ticket"]) or s["status"] in ("OWNER", "RECONCILE"),
+            decision=self.patches.decision(s),
+            needs_owner=bool(self.patches.decision(s)) or s["status"] in ("OWNER", "RECONCILE"),
             can_manage=self.manage == s["id"] and s["status"] in ("RUNNING", "PAUSED"),
             can_resume=(
                 self.paused == (s["id"], self.pause_count(s))
                 and not s["pending"]
                 and s["status"] == "PAUSED"
-                and not s["ticket"]
-                and s["calls"] < c["maxCalls"]
+                and not s["ticket"] and not s.get("amendment")
+                and s["calls"] < taskplan.max_calls(s)
                 and time.time() < s["deadline"]
             ),
             message_block=inbox812.blocked(s, time.time()),
             sessions=sessions814.describe(s),
             calls=s["calls"],
-            max_calls=c["maxCalls"],
+            max_calls=taskplan.max_calls(s),
+            usage=project5.usage_summary(s),
             receipts=len(s["receipts"]),
             deadline=s["deadline"],
             goal_check=latest.get("verdict"),
@@ -351,7 +360,7 @@ class Desk:
         alerts = []
         tips = {
             "error": "打开本机核查向导，核对原请求、回执和工作树；不要重发。",
-            "owner": "请在本机看板核对决策内容和时限，不能由 Agent 批准。",
+            "owner": "请本人在可信客户端或本机看板核对决定与时限，不能由 Agent 批准。",
             "long": "检查单次请求剩余时间与最近输出，不要重复派发。",
             "blocked": "核对阻塞项，关注 Supervisor 的处理方案。",
             "rework": "目标偏离或验收未通过，检查返工后的独立证据。",
@@ -368,8 +377,9 @@ class Desk:
                     item["level"] = "warning"
             if code in tips:
                 alerts.append(dict(seq=item["seq"], level=item["level"], code=code, action=tips[code]))
+        decision = patchtask.Proposals.decision(s)
         return dict(page, project_id=s["id"], status=s["status"], revision=s["rev"], alerts=alerts,
-                    decision=(s["ticket"] or {}).get("kind"), needs_owner=s["status"] in ("OWNER", "RECONCILE"))
+                    decision=decision, needs_owner=bool(decision) or s["status"] in ("OWNER", "RECONCILE"))
 
     def execute(self, tool, args):
         m = self.manager
@@ -381,8 +391,10 @@ class Desk:
                     version=project5.STATE_VERSION,
                     enabled=self.enabled,
                     grant=self.grant["summary"].copy() if self.grant else None,
-                    waiting=self.draft["request_id"] if self.draft else None,
+                    waiting=(self.patches.pending["task"]["request_id"] if self.enabled and self.patches.pending
+                             else self.draft["request_id"] if self.draft else None),
                     active=m.active if self.enabled else None,
+                    exceptions=self.patches.exceptions() if self.enabled else [],
                 )
             check(self.enabled, "请在本机 OSAS 网页启用 MCP")
             if tool == "osas_list_projects":

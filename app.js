@@ -459,8 +459,28 @@ function syncReuse814(){
 function resetReuse814(){
  $('reuse814').checked=false;$('reuseUses814').value='2';$('reuseHours814').value='24';syncReuse814();
 }
+function exceptionQueue(d){
+ const item=d.exceptions?.[0],card=d.change;
+ $('exceptionQueue').hidden=!item;
+ $('changeCard').hidden=!card;
+ if(!item)return;
+ const names={change:'变更暂停',amendment:'增量申请',inspect:'结果未知，请只读核查，禁止重发',budget:'预算不足',pause:'已暂停',question:'待反馈',drift:'目标偏离',dispatch:'待派单',execute:'待执行或导出',final:'待验收',command:'待确认命令',diagnosis:'需核查故障'};
+ text('exceptionSummary',`${item.request_id||item.project_id} · ${names[item.decision]||'待核查'} · ${card?'当前停止派发':item.in_flight?'请先核对在途请求':'请在当前项目看板处理'}`);
+ if(!card)return;
+ const r=card.request,k=r.field,label={calls:'请求上限',minutes:'总时限（分钟）',files:'已有文件编辑上限'}[k];
+ text('changeDiff',[
+  card.goal,card.path,`方案 v${r.version} → v${r.version+1}　${label}　${r.before[k]} → ${card.after[k]}`,
+  `已用 ${card.used} / ${r.before.calls} 次请求 · 批准后截止 ${when814(card.deadline)}`,
+  card.expired?'申请已过期，仅可拒绝':`请在 ${when814(r.expires)} 前决定`,
+  ...(r.scope?['拟编辑',...r.scope.plan.edits,'固定测试',...r.scope.plan.tests]:[]),
+  `申请说明（仅供参考）　${r.reason}`
+ ].join('\n'));
+ $('approveChange').hidden=card.expired;
+ for(const action of ['approveChange','rejectChange'])$(action).onclick=()=>agentAction(action,{id:card.project,pin:card.pin});
+}
 function agentPanel(d){
  if(!d)return;
+ exceptionQueue(d);
  const incoming=d.draft&&!desk?.draft||d.patch&&!desk?.patch;
  const card=d.patch,p=card?.plan;
  $('patchCard').hidden=!card;
@@ -553,21 +573,25 @@ function render(data){
  if(data.agent814&&data.project?.submission814&&data.active!==active&&data.project.id===data.active){
   inputs.consent.checked=false;inputs.treeWrite.checked=false;inputs.share.checked=false;
  }
- active=data.active;current=data.project;selected=current?.id||null;$('history').value=selected||'';$('current').disabled=!active;
+ active=data.active;current=data.project;
+ if(current?.effectiveLimits)current.config={...current.config,maxCalls:current.effectiveLimits.calls,minutes:current.effectiveLimits.minutes};
+ selected=current?.id||null;$('history').value=selected||'';$('current').disabled=!active;
  $('create').disabled=!!active&&!['DONE','STOPPED','PATCH_READY'].includes(data.projects.find(s=>s.id===active)?.status);
  if($('create').disabled||(!lastRender&&current))page(false);
  if(data.agent814)agentPanel(data.agent814);
  summary();
  const command=current?.ticket?.kind==='command';
  $('commandApprove').hidden=$('commandDeny').hidden=!command||!current.ticket.id||current.id!==active||current.status!=='OWNER';
- const readyPatch=current?.status==='PATCH_READY',changeReason=current?.status==='PAUSED'&&!current.changeDeclined&&current.changeRequest;
+ const readyPatch=current?.status==='PATCH_READY',changeReason=current?.status==='PAUSED'&&!current.amendment&&!current.changeDeclined&&current.changeRequest;
  $('patchOutcome').hidden=!readyPatch&&!changeReason;
  $('getPatch').hidden=!readyPatch;
  if(readyPatch||changeReason){
   text('patchHeading',readyPatch?'补丁已就绪 · 未应用 · 尚未业务验收':'调用方请求变更 · 已暂停');
   const v=current.patchVerification;
+  const usage=current.usage, cost=usage?.cost_usd;
+  const metering=usage? ` · 金额 ${cost==null?'未知':cost+' USD（CLI 报告）'}`:'';
   const verification=v?`独立复测 ${v.test_runs} 次，失败 ${v.failed_runs} 次，最终通过 · Owner 反馈 ${v.owner_feedback} 次`:'独立复测通过';
-  text('patchReceipt',readyPatch?`${verification} · 修改 ${current.result.receipt.changedFiles} 个文件 · job-${current.id}/review.patch · SHA-256 ${current.result.receipt.resultSha}`:`${changeReason}。权限未改变，继续仅执行原方案。如需变更，请结束后重新提交。`);
+  text('patchReceipt',readyPatch?`${verification} · 修改 ${current.result.receipt.changedFiles} 个文件 · job-${current.id}/review.patch · SHA-256 ${current.result.receipt.resultSha}${metering}`:`${changeReason}。权限未改变，继续仅执行原方案。需要增量时，可由调用方按当前版本另提申请。`);
  }
  if(!current)return;
  const s=current, c=s.config, t=s.ticket, locked=s.id!==active||['DONE','STOPPED','PATCH_READY'].includes(s.status);
@@ -642,7 +666,7 @@ function render(data){
  $('approve').hidden=waiting||t?.kind!=='dispatch';$('accept').hidden=waiting||t?.kind!=='final';
  $('feedback').hidden=$('answer').hidden=waiting||!t||command||['budget','diagnosis'].includes(t.kind)||!!s.result||!!s.probe84||!!(s.repair84&&s.repair84.stage!=='VERIFIED')||!!c.trial;
  $('learnBox').hidden=$('feedback').hidden||!c.journey;
- $('pause').hidden=locked||s.status!=='RUNNING';$('resume').hidden=locked||s.status!=='PAUSED'||!!s.pending;
+ $('pause').hidden=locked||s.status!=='RUNNING';$('resume').hidden=locked||s.status!=='PAUSED'||!!s.pending||!!s.amendment;
  $('stop').hidden=locked||!!s.pending&&s.status!=='RECONCILE';text('stop',c.adopt?'结束接管':'结束项目');
  showFiles(s);$('download').disabled=patch?!s.result?.receipt?.exported||!!c.patchPlan&&!readyPatch:!s.draft;
  for(const id of ['review','events','stats','policy','goalCheck'])$(id).replaceChildren();

@@ -5,7 +5,7 @@ import re
 
 
 _PY = re.compile(r'(?:test_[A-Za-z0-9_]+|[A-Za-z_][A-Za-z0-9_]*_test)\.py')
-_JS = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:test|spec)\.js')
+_JS = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:test|spec)\.c?js')
 
 
 def _has_test(body):

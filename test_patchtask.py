@@ -18,12 +18,13 @@ RID = dict(request_id=TASK["request_id"])
 
 
 @pytest.fixture
-def proposals(fresh, monkeypatch):
+def proposals(fresh, monkeypatch, request):
     m, repo = fresh
     monkeypatch.setattr(catalog812, "discover", lambda _: dict(models=["gpt-demo"]))
     d = delegate814.Desk(m)
     d.owner(dict(action="enable"))
-    assert d.execute("osas_prepare_task", TASK)["status"] == "SELECT_REPOSITORY"
+    task = TASK | (dict(budget="short") if getattr(request, "param", None) == "short" else {})
+    assert d.execute("osas_prepare_task", task)["status"] == "SELECT_REPOSITORY"
     m.select_repo(str(repo))
     card = d.panel()["patch"]
     assert card["pin"] and not m.projects
@@ -127,7 +128,8 @@ def test_no_retry_or_delivery_on_uncertain_export(proposals, failure, monkeypatc
     assert targets6.patch_file(m.root, s).exists() == (failure == "unknown")
 
 
-def test_browser_one_click_patch(fresh, monkeypatch):
+@pytest.mark.parametrize("amend", [False, True])
+def test_browser_one_click_patch(fresh, monkeypatch, amend):
     import asyncio
     import hashlib
     import sys
@@ -176,6 +178,15 @@ def test_browser_one_click_patch(fresh, monkeypatch):
             await page.click("#startPatch")
             await expect(page.locator("#target")).to_contain_text("return 2")
             assert not m.projects[m.active]["calls"]
+            if amend:
+                view = (await client.call_tool("osas_get_task", RID)).structuredContent["result"]
+                args = RID | dict(field="minutes", add=5, base_revision=view["revision"], reason="More time")
+                assert not (await client.call_tool("osas_request_change", args)).isError
+                await expect(page.locator("#changeDiff")).to_contain_text("60 → 65")
+                assert await page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+                await page.click("#approveChange")
+                await expect(page.locator("#exceptionQueue")).to_be_hidden()
+                assert m.projects[m.active]["amendments"][0]["after"]["minutes"] == 65
             monkeypatch.setattr(engines5, "turn", Driver())
             m.run()
             await expect(page.locator("#patchHeading")).to_contain_text("未应用")
@@ -203,6 +214,7 @@ def test_browser_one_click_patch(fresh, monkeypatch):
         server.server_close()
 
 
+@pytest.mark.parametrize("proposals", ["standard", "short"], indirect=True)
 def test_outside_selected_files_never_exported(proposals):
     d, _, approval = proposals
     d.owner(approval)
@@ -210,6 +222,27 @@ def test_outside_selected_files_never_exported(proposals):
     assert s["status"] == "RECONCILE"
     assert (Path(s["treeLocation"]) / "other.py").read_text() == "value = 0\n"
     assert not targets6.patch_file(d.manager.root, s).exists()
+
+
+@pytest.mark.parametrize("proposals", ["short"], indirect=True)
+def test_short_review_missing_evidence_never_exports(proposals):
+    import json
+
+    class MissingEvidence(Driver):
+        def __call__(self, *args, **kwargs):
+            sid, raw = super().__call__(*args, **kwargs)
+            obj = json.loads(raw)
+            if self.calls[-1]["supervisionPhase"] == "REVIEW":
+                assert self.calls[-1]["verifiedDiff"] and self.calls[-1]["toolReceipts"]
+                del obj["evidence"]
+            return sid, json.dumps(obj)
+
+    d, _, approval = proposals
+    d.owner(approval)
+    m = d.manager
+    s = drive(m, MissingEvidence())
+    assert s["status"] == "RECONCILE" and s["testReceipt"]["status"] == "PASS"
+    assert not m.step() and not targets6.patch_file(m.root, s).exists()
 
 
 def test_owner_pause_before_export_is_respected(proposals):
@@ -275,6 +308,7 @@ def test_failure_is_redacted_read_only_and_never_retried(proposals, monkeypatch)
     assert status == d.execute("osas_prepare_task", TASK) and calls == [1]
 
 
+@pytest.mark.parametrize("proposals", ["standard", "short"], indirect=True)
 def test_interrupted_main_ready_is_not_redispatched_after_restart(proposals):
     class Interrupted(Driver):
         def __call__(self, folder, *args, **kwargs):
@@ -298,8 +332,10 @@ def test_interrupted_main_ready_is_not_redispatched_after_restart(proposals):
         status = desk.execute("osas_get_task", RID)
         assert status["status"] == "RECONCILE" and status["retry_allowed"] is False
         assert status["needs_owner"] and "artifact" not in status and "verification" not in status
-        assert not restored.step() and status == desk.execute("osas_prepare_task", TASK)
+        task = {k: v for k, v in original["ownerPlan"]["task"].items() if k != "grant_id"}
+        assert not restored.step() and status == desk.execute("osas_prepare_task", task)
         assert restored.projects[restored.active]["pending"] == original["pending"]
+        assert restored.projects[restored.active]["config"] == original["config"]
         assert status["calls"] == original["calls"]
     finally:
         restored.close()
@@ -441,8 +477,11 @@ def test_candidate_failed_fixed_test_cannot_export(proposals):
     assert not s.get("patchGate") and not targets6.patch_file(m.root, s).exists()
 
 
-@pytest.mark.parametrize("refuse_rework", [False, True])
-def test_multifile_failed_candidate_reworked_from_readback(proposals, refuse_rework):
+@pytest.mark.parametrize("proposals,refuse_rework,extend", [
+    ("standard", False, False), ("standard", True, False), ("standard", False, True),
+    ("short", False, False), ("short", True, False),
+], indirect=["proposals"])
+def test_multifile_failed_candidate_reworked_from_readback(proposals, refuse_rework, extend):
     """The second candidate changes one file and preserves the other file's first edit."""
     import json
 
@@ -482,9 +521,28 @@ def test_multifile_failed_candidate_reworked_from_readback(proposals, refuse_rew
             return uid, json.dumps(reply)
 
     d, repo, approval = proposals
+    if extend:
+        d.owner(approval | dict(action="rejectPatch"))
+        task = TASK | dict(request_id="rework-budget", call_limit=13)
+        d.execute("osas_prepare_task", task)
+        card = d.panel()["patch"]
+        approval = dict(action="startPatch", id=card["id"], pin=card["pin"])
     d.owner(approval)
     m = d.manager
-    view = drive(m, Rework())
+    driver = Rework()
+    view = drive(m, driver)
+    if extend:
+        assert view["status"] == "OWNER" and view["ticket"]["kind"] == "budget"
+        assert view["calls"] == len(view["receipts"]) == 13 and not m.step()
+        receipts = view["receipts"]
+        d.execute("osas_request_change", dict(request_id=task["request_id"], base_revision=view["rev"],
+                                              field="calls", add=5, reason="Finish review"))
+        d.owner(dict(action="approveChange", id=m.active, pin=d.panel()["change"]["pin"]))
+        view = drive(m, driver)
+        assert view["status"] == "PATCH_READY" and 13 < view["calls"] <= 18
+        assert view["receipts"][:13] == receipts
+        assert [r["status"] for r in view["testHistory"]] == ["FAIL", "PASS"]
+        return
     if refuse_rework:
         s = m.projects[m.active]
         assert view["status"] == "OWNER" and view["ticket"]["kind"] == "question"
@@ -504,3 +562,134 @@ def test_multifile_failed_candidate_reworked_from_readback(proposals, refuse_rew
     result = d.execute("osas_get_task", RID)
     assert result["changed_files"] == 2
     assert result["verification"] == dict(test_runs=2, failed_runs=1, owner_feedback=0)
+
+
+def reopen(desk):
+    desk.manager.close()
+    return delegate814.Desk(project5.Manager(desk.manager.root))
+
+
+def test_restart_refreezes_pending_plan_without_extending_window(proposals):
+    d, repo, approval = proposals
+    original = d.panel()["patch"]
+    restored = reopen(d)
+    assert not restored.enabled and not restored.manager.selected_repo
+    assert not restored.panel()["patch"]
+    assert not restored.execute("osas_connection", {})["waiting"]
+    with pytest.raises(ValueError):
+        restored.execute("osas_get_task", RID)
+    card = restored.owner(dict(action="enable"))["patch"]
+    assert card["pin"] != original["pin"] and card["plan"]["path"] == str(repo)
+    assert card["plan"]["expires"] == original["plan"]["expires"]
+    assert restored.execute("osas_connection", {})["waiting"] == TASK["request_id"]
+    assert not restored.manager.projects
+    with pytest.raises(ValueError):
+        restored.owner(approval)
+    restored.owner(approval | dict(pin=card["pin"]))
+    status = restored.execute("osas_get_task", RID)
+    assert status["calls"] == 0 and status["status"] == "RUNNING"
+    again = reopen(restored)
+    assert not again.owner(dict(action="enable"))["patch"]
+    assert again.execute("osas_prepare_task", TASK)["project_id"] == status["project_id"]
+    assert len(again.manager.projects) == 1
+    again.manager.close()
+
+
+@pytest.mark.parametrize("action,status", [
+    ("rejectPatch", "REJECTED"), ("revisePatch", "REVISION_REQUESTED"), ("disable", "CANCELLED"),
+])
+def test_restart_preserves_closed_task_ids(proposals, action, status):
+    d, _, approval = proposals
+    d.owner(approval | dict(action=action, revision_reason="scope"))
+    other = reopen(d)
+    other.owner(dict(action="enable"))
+    assert other.execute("osas_prepare_task", TASK)["status"] == status
+    if action == "revisePatch":
+        assert other.execute("osas_get_task", RID)["revision_reason"] == "scope"
+    with pytest.raises(ValueError):
+        other.execute("osas_prepare_task", TASK | dict(goal="another goal"))
+    with pytest.raises(ValueError):
+        other.execute("osas_submit_task", TASK | dict(grant_id=""))
+    assert not other.manager.projects
+    other.manager.close()
+
+
+def test_restart_before_selection_preserves_task(fresh):
+    m, _ = fresh
+    d = delegate814.Desk(m)
+    d.owner(dict(action="enable"))
+    d.execute("osas_prepare_task", TASK)
+    other = reopen(d)
+    other.owner(dict(action="enable"))
+    assert other.execute("osas_get_task", RID)["status"] == "SELECT_REPOSITORY"
+    assert other.panel()["patch"]["task"]["goal"] == TASK["goal"]
+    other.manager.close()
+
+
+@pytest.mark.parametrize("change", ["repo", "model", "expired", "backwards"])
+def test_restart_changed_plan_cannot_start(proposals, change, monkeypatch):
+    d, repo, approval = proposals
+    issued = d.panel()["patch"]["plan"]["issued"]
+    if change == "repo":
+        (repo / "other.py").write_text("changed = True\n")
+    elif change == "model":
+        monkeypatch.setattr(catalog812, "discover", lambda _: dict(models=["gpt-other"]))
+    else:
+        monkeypatch.setattr("patchtask.time.time", lambda: issued + (601 if change == "expired" else -1))
+    other = reopen(d)
+    assert not other.owner(dict(action="enable"))["patch"]
+    assert other.execute("osas_get_task", RID)["status"] == "EXPIRED"
+    with pytest.raises(ValueError):
+        other.owner(approval)
+    assert not other.manager.projects
+    other.manager.close()
+
+
+def test_restart_after_unconfirmed_start_never_retries(proposals, monkeypatch):
+    d, _, approval = proposals
+    def crash(*a, **kw):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(d.manager, "start", crash)
+    with pytest.raises(KeyboardInterrupt):
+        d.owner(approval)
+    other = reopen(d)
+    other.owner(dict(action="enable"))
+    status = other.execute("osas_prepare_task", TASK)
+    assert status["status"] == "START_UNCONFIRMED" and status["retry_allowed"] is False
+    assert not other.manager.projects
+    other.manager.close()
+
+
+def test_decision_storage_fails_before_dispatch(proposals, monkeypatch):
+    d, _, approval = proposals
+    def failed(*args):
+        raise OSError("disk full")
+    monkeypatch.setattr(project5, "atomic", failed)
+    with pytest.raises(OSError):
+        d.owner(approval)
+    assert d.manager.broken and not d.manager.projects
+    with pytest.raises(ValueError):
+        d.owner(approval)
+
+
+def test_private_history_drops_body_and_rejects_corruption(proposals):
+    d, repo, approval = proposals
+    file = d.manager.root / "patch-tasks.json"
+    assert file.stat().st_mode & 0o777 == 0o600
+    d.owner(approval | dict(action="rejectPatch"))
+    data = file.read_text()
+    assert TASK["goal"] not in data and str(repo) not in data
+    file.write_text(data.replace("REJECTED", "CANCELLED"))
+    with pytest.raises(ValueError):
+        reopen(d)
+
+
+def test_changed_pending_file_blocks_dispatch(proposals):
+    d, _, approval = proposals
+    file = d.patches.file
+    file.write_text("{}")
+    with pytest.raises(ValueError, match="补丁待办记录异常"):
+        d.owner(approval)
+    assert d.manager.broken and not d.manager.projects and file.read_text() == "{}"
+    with pytest.raises(ValueError, match="补丁待办记录异常"):
+        reopen(d)

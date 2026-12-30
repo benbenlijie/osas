@@ -58,6 +58,19 @@ class Watches:
     async def fetch(self, args, epoch=None):
         return await asyncio.to_thread(local814.call, self.root, "osas_get_events", args, epoch=epoch)
 
+    async def wait_task(self, args):
+        end = asyncio.get_running_loop().time() + args["wait_seconds"]
+        epoch = None
+        while True:
+            response = await asyncio.to_thread(local814.call, self.root, "osas_get_task", args, epoch=epoch)
+            epoch = response.pop("epoch", None)
+            task = response.get("result", {})
+            left = end - asyncio.get_running_loop().time()
+            if (not response["ok"] or task.get("status") != "RUNNING" or task.get("needs_owner")
+                    or task["revision"] != args["after_revision"] or left <= 0):
+                return response
+            await asyncio.sleep(min(left, 1))
+
     async def wait(self, args):
         end = asyncio.get_running_loop().time() + args["wait_seconds"]
         epoch = None
@@ -160,9 +173,9 @@ def owner_post(root, endpoint, body):
 
 async def ask_owner(root, context, args):
     if (type(args) is not dict or set(args) - OWNER_SPEC.keys()
-            or args.get("kind") not in ("connect", "task", "project")
+            or args.get("kind") not in ("connect", "task", "project", "preferences")
             or type(args.get("ref", "")) is not str
-            or (args["kind"] == "connect") != (not args.get("ref"))):
+            or (args["kind"] in ("connect", "preferences")) != (not args.get("ref"))):
         return dict(ok=False, error="仅允许 kind 和匹配的 ref，不接受决定或反馈参数")
     session = context.session
     cap = session.client_params.capabilities.elicitation
@@ -172,6 +185,8 @@ async def ask_owner(root, context, args):
     for step in range(2):  # The Owner may have to select a repository before inspecting the plan.
         form = await asyncio.to_thread(owner_post, root, "owner-form", request)
         if not form:
+            if request["kind"] == "preferences":
+                return dict(ok=False, error="未找到可撤销的仓库偏好，请核对接入状态及登记情况。")
             return dict(ok=False, error="没有可确认的票、接入未开启或内容过长。请先查询当前状态。")
         if step and "path" in form["schema"]["properties"]:
             break
@@ -254,8 +269,8 @@ async def serve(root, *, owner_forms=False):
             available.append(Tool(
                 name=OWNER_TOOL,
                 description="Ask the human in the MCP client. kind=connect (omit ref) to enable local MCP, "
-                "task (ref=request_id) to select repo and approve/revise/reject, project (ref=project_id) "
-                "for dispatch, execution, patch export, feedback or acceptance. May incur costs or execute "
+                "preferences (omit ref) to inspect or forget preflight choices, task (ref=request_id) to select repo and approve/revise/reject, project (ref=project_id) "
+                "for a pending amendment, resume, dispatch, execution, patch export, feedback or acceptance. May incur costs or execute "
                 "a preset only after human confirmation. Never auto-retry.",
                 inputSchema=schema(OWNER_SPEC),
                 annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=True),
@@ -273,6 +288,8 @@ async def serve(root, *, owner_forms=False):
                     page = await watches.change(args["project_id"], server.request_context.session,
                                                 name == "osas_subscribe")
                     result = dict(ok=True, result=page)
+                elif name == "osas_get_task":
+                    result = await watches.wait_task(args)
                 elif name == "osas_get_events":
                     result = await watches.wait(args)
                 else:

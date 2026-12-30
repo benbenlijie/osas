@@ -33,7 +33,7 @@ def validate(paths, *, project=False):
         if not all(directory.fullmatch(part) for part in parts[:-1]):
             raise ValueError('invalid directory')
         filename = parts[-1]
-        if not _FILENAME.fullmatch(filename) and not (project and re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*[.](jsx|tsx|toml|yaml|yml)',filename)):
+        if not _FILENAME.fullmatch(filename) and not (project and re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*[.](jsx|tsx|toml|yaml|yml|cjs)',filename)):
             raise ValueError('invalid filename')
 
         stem = filename.rsplit('.', 1)[0].lower()

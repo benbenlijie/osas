@@ -3,6 +3,7 @@
 import json
 import re
 from channel import check
+import taskplan
 from supervise4 import digest, unique_fields
 from dispatch81 import validate_dispatch
 from route81 import validate_route
@@ -570,6 +571,7 @@ def final_seal(s):
     return digest(
         [
             s["seal"],
+            *([s["amendments"][-1]["pin"]] if s.get("amendments") else []),
             s["routeSeal"],
             s["orders"],
             *([s["suiteVerification"]] if s.get("suiteVerification") else []),
@@ -618,7 +620,7 @@ def execution_state(s, now, request_phase=None):
         action = "BLOCKED"
     elif ticket or status == "PAUSED":
         action = "OWNER"
-    elif now >= s["deadline"] or s["calls"] >= c["maxCalls"]:
+    elif now >= s["deadline"] or s["calls"] >= taskplan.max_calls(s):
         action = "BUDGET_EXHAUSTED"
     elif s.get("waitingForCheck") and now < s["nextCheck"]:
         action = "WAITING_CHECK"

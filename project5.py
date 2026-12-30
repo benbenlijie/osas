@@ -132,6 +132,34 @@ def reconcile(s, reason):
     log(s, "error", reason)
 
 
+def compact_patch_context(context, phase):
+    """Project the model payload only. The sealed state and evidence stay intact."""
+    mandate = context["mandate"]
+    for key, source in (("rootGoal", "goal"), ("mandatory", "criteria"), ("authorized", "permission")):
+        if mandate[key] == context[source]:
+            del mandate[key]
+    cursor = context["executionState"]
+    if cursor["phase"] == context["phase"]:
+        del cursor["phase"]
+    if cursor["nextAction"] == phase:
+        del cursor["nextAction"]
+    if cursor["remaining"] == [dict(ac=ac, gap=context["criteria"][ac]) for ac in mandate["remaining"]]:
+        del cursor["remaining"]
+    assignment = context["assignment"]
+    if assignment and cursor["assignmentId"] == assignment["id"]:
+        del cursor["assignmentId"]
+
+    if phase in ("READY", "ACK", "WORK"):
+        # operation already specifies the frozen edit and test scope.
+        context.pop("scope86", None)
+        context.pop("route", None)
+        if phase in ("READY", "ACK"):
+            context.pop("survey", None)
+    if phase == "PLAN" and (context.get("route") or {}).get("steps") == [context["currentStep"]]:
+        # Multi-step routes still carry dependencies that currentStep cannot replace.
+        del context["route"]
+
+
 def prompt(s, phase, tag, *, available=None):
     if phase == "MESSAGE":
         return inbox812.prompt(s, tag)
@@ -146,7 +174,7 @@ def prompt(s, phase, tag, *, available=None):
         criteria=c["acs"],
         material=c["source"],
         limits=c["limits"],
-        requestsLeft=c["maxCalls"] - s["calls"] - 1,
+        requestsLeft=taskplan.max_calls(s) - s["calls"] - 1,
         permission=c["authority"],
         phase=s["phase"],
         decisions=s["decisions"],
@@ -407,11 +435,14 @@ def prompt(s, phase, tag, *, available=None):
                 )
             if "quickjs" in target["profiles"]:
                 instructions[phase] += (
-                    " JavaScript 仅支持同步 QuickJS CommonJS，test(name,fn) 与 assert(布尔值)、assert.strictEqual(a,b) 为全局函数，无须导入；require 仅限相对路径，不支持 node:test、异步或 npm。"
+                    " JavaScript 仅支持同步 QuickJS CommonJS，支持 test、describe/it 及 assert.strictEqual 等同步断言。require 仅限相对路径及内置 assert/strict 子集，.cjs 须显式写扩展名，不支持 node:test、异步或 npm。"
                 )
+    compact = c.get("patchPrompt") == "compact-v1"
+    if compact:
+        compact_patch_context(context, phase)
     return (
         header
-        + json.dumps(context, ensure_ascii=False)
+        + json.dumps(context, ensure_ascii=False, separators=(",", ":") if compact else None)
         + "\n"
         + instructions[phase]
         + f' 每种答复（包括 ask）都必须在 JSON 顶层另加字段 "tag":"{tag}"。只输出一个 JSON 对象，不要代码围栏。'
@@ -422,6 +453,28 @@ def outstanding(s):
     if s["config"].get("continuous") and s.get("route") and s["phase"] == "PLAN":
         return continuity85.next_order(s)
     return next((k for k in s["config"]["acs"] if s["review"].get(k, {}).get("verdict") != "PASS"), None)
+
+
+def usage_summary(s):
+    """Report partial counts explicitly. Missing metering is not a zero-cost request."""
+    engines = {}
+    rows = s.get("usageByTurn", {})
+    for receipt in s["receipts"]:
+        engine = s["config"][receipt["role"]]
+        group = engines.setdefault(engine, dict(receipts=0, token_reports=0, cost_reports=0))
+        group["receipts"] += 1
+        data = rows.get(receipt["tag"], {})
+        if "input_tokens" in data:
+            group["token_reports"] += 1
+            for key in ("input_tokens", "output_tokens", "cached_input_tokens"):
+                if key in data:
+                    group[key] = group.get(key, 0) + data[key]
+        if "cost_usd" in data:
+            group["cost_reports"] += 1
+            group["reported_usd"] = group.get("reported_usd", 0) + data["cost_usd"]
+    complete = s["calls"] and sum(g["cost_reports"] for g in engines.values()) == s["calls"]
+    return dict(engines=engines, requests=s["calls"], receipts=len(s["receipts"]),
+                cost_usd=sum(g["reported_usd"] for g in engines.values()) if complete else None)
 
 
 def patch_verification(s):
@@ -593,7 +646,7 @@ def accept(s, req, raw, *, workspace_draft=None, available=None):
         log(s, "check", obj["verdict"] + " · " + evidence + "\n建议：" + action)
         s["events"][-1]["verdict"] = obj["verdict"]
         if (
-            (not strict or s["config"]["maxCalls"] - s["calls"] >= (8 if s["config"].get("treeWrite") else 6))
+            (not strict or taskplan.max_calls(s) - s["calls"] >= (8 if s["config"].get("treeWrite") else 6))
             and not active_repair
             and not s.get("probe84")
             and (not (s["config"].get("continuous") and s["phase"] == "GATE") or gap is not None)
@@ -919,6 +972,7 @@ class Manager:
                 and s["seal"] == digest(s["config"]),
                 "项目记录不一致，先人工核查",
             )
+            taskplan.validate_amendments(s)
             self.projects[s["id"]] = s
             self.known[s["id"]] = record["digest"]
             if s["config"].get("adopt") and s["status"] not in TERMINAL:
@@ -1031,6 +1085,7 @@ class Manager:
 
     def save(self, s):
         try:
+            taskplan.validate_amendments(s)
             file = self.folder(s) / "state.json"
             if s["rev"]:
                 old = json.loads(safe(file).read_bytes(), object_pairs_hook=unique_fields)
@@ -1056,6 +1111,10 @@ class Manager:
             current = copy.deepcopy(current)
             if current:
                 current.pop("seen86", None)
+                current["usage"] = usage_summary(current)
+                current.pop("usageByTurn", None)
+                if current.get("amendments"):
+                    current["effectiveLimits"] = taskplan.limits(current)
                 if current["status"] == "PATCH_READY":
                     current["patchVerification"] = patch_verification(current)
                 if (current.get("pending") or {}).get("role") in ("main", "supervisor"):
@@ -1335,6 +1394,8 @@ class Manager:
                       and not c.get("autoRecover") and not c.get("continuous"), "补丁协议不匹配")
                 c["candidateMode"] = True
                 c["patchPlan"] = taskplan.fingerprint(patch_plan)
+                if submission.get("budget") == "short":
+                    c["patchPrompt"] = "compact-v1"
             if grant_deadline is not None:
                 check(now + 60 * c["minutes"] <= grant_deadline, "委托剩余时间不足")
             s = dict(
@@ -1536,6 +1597,7 @@ class Manager:
             s = self.projects[job]
             state = s["status"]
             check(state not in TERMINAL, "项目已结束")
+            check(not s.get("amendment") or action == "stop", "请先处理待定的方案变更")
             if (
                 action not in ("pause", "stop")
                 and not s["pending"]
@@ -1599,6 +1661,7 @@ class Manager:
                         )
                         for ac in sup.remaining(s)
                     ]
+                s.pop("amendment", None)
                 s.update(status="STOPPED", ticket=None, pending=None)
                 log(s, "stop", "Owner 结束本地项目；不撤回已发请求。")
             elif action == "pause":
@@ -1708,7 +1771,7 @@ class Manager:
             and req["phase"] in ("WORK", "REVIEW")
             and s["diagnostic"]["completedMessageSha"] == message_sha
             and n == len(s["receipts"]) + 1
-            and n < c["maxCalls"]
+            and n < taskplan.max_calls(s)
             and digest(c) == s["seal"]
             and self.known[s["id"]] == digest(s),
             "该请求不可恢复，或未核对原消息摘要。",
@@ -1755,7 +1818,7 @@ class Manager:
                       and c["oversight"] and not c.get("allowMerge") and not r.get("snapshot")
                       and not any(r.get(k) for k in ("allowMove", "allowDelete", "allowCreate", "allowDocs"))
                       and not c["commandPolicy"]["enabled"] and not c["commandPolicy"]["network"]
-                      and not s.get("uncertain") and not s["ticket"] and s["calls"] <= c["maxCalls"],
+                      and not s.get("uncertain") and not s["ticket"] and s["calls"] <= taskplan.max_calls(s),
                       "本次任务未授权该操作")
             check(
                 s["status"] == ("RUNNING" if auto_patch else "OWNER")
@@ -1770,7 +1833,7 @@ class Manager:
                 and not outstanding(s)
                 and s["check"]["verdict"] == "ALIGNED"
                 and s["check"]["goal"] == s["config"]["goal"]
-                and s["deadline"] == s["created"] + 60 * s["config"]["minutes"],
+                and s["deadline"] == taskplan.deadline(s),
                 "操作未获有效批准",
             )
             if not self.verify_supervisor(s):
@@ -1801,7 +1864,7 @@ class Manager:
                 check(
                     not s["config"].get("trial")
                     and now >= t["expiresAt"]
-                    and s["calls"] < s["config"]["maxCalls"],
+                    and s["calls"] < taskplan.max_calls(s),
                     "不能重新签发：请核对票据、试验类型和预算。",
                 )
                 s.update(status="RUNNING", ticket=None, notification="")
@@ -1918,7 +1981,7 @@ class Manager:
                     return True
                 c = s["config"]
                 now = time.time()
-                if now >= s["deadline"] or s["calls"] >= c["maxCalls"]:
+                if now >= s["deadline"] or s["calls"] >= taskplan.max_calls(s):
                     ask(s, "budget", "已达项目时限或请求上限。已停止派发，请保存当前结果并结束项目。")
                     self.save(s)
                     return True
@@ -2012,7 +2075,7 @@ class Manager:
                     # PLAN, ACK, read, edit/test, submit, REVIEW and the final GOAL.
                     # Repair can use already verified reads. A due check costs another turn.
                     if recovery84.planning_ac(s):
-                        enough = c["maxCalls"] - s["calls"] >= 6 + int(phase == "GOAL")
+                        enough = taskplan.max_calls(s) - s["calls"] >= 6 + int(phase == "GOAL")
                     else:
                         estimate = continuity85.runway(s, now)
                         enough = estimate and estimate["affordable"]
@@ -2035,7 +2098,7 @@ class Manager:
                 if phase == "WORK" and s.get("probe84"):
                     if (
                         s["deadline"] - now < 17
-                        or c["maxCalls"] - s["calls"] < 7
+                        or taskplan.max_calls(s) - s["calls"] < 7
                         or len(s["activeTools"]) > 46
                     ):
                         ask(s, "diagnosis", "剩余时间、请求或工具预算不足以完成返工，保留现场。")
@@ -2320,7 +2383,8 @@ class Manager:
                     check(not os.path.lexists(record), "轮次重复")
                     atomic(
                         record,
-                        dict(request=req, prompt=text, reply=reply, session=uid),
+                        dict(request=req, prompt=text, reply=reply, session=uid,
+                             **({"usage": guard.usage} if guard.usage else {})),
                     )
                 # Archiving the answer may itself have crossed the deadline.
                 if self.late(s, req):
@@ -2329,6 +2393,8 @@ class Manager:
                     s["cursor89"] = cursor
                 s["sessions"][role] = uid
                 s["receipts"].append(dict(**req, session=uid, outputSha=digest(reply), end=time.time()))
+                if guard.usage:
+                    s.setdefault("usageByTurn", {})[req["tag"]] = guard.usage.copy()
                 s["pending"] = None
                 if work_format:
                     log(
@@ -2429,6 +2495,8 @@ class Manager:
                     question = intake86.accept(s, req, reply, available)
                     if question:
                         ask(s, "question", question)
+                    elif s.get("amendment"):
+                        log(s, "owner", "选单超过文件上限，未创建工作树，等待 Owner 核对增量。")
                     elif s["phase"] == "PREPARE":
                         log(s, "discovery", "Supervisor 已按原文证据选定范围。")
                     else:

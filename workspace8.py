@@ -23,7 +23,7 @@ def validate(cfg):
         check(
             len(kinds) == len(names)
             and all(
-                k in ("unittest", "pytest", "quickjs") and (k == "quickjs") == n.endswith(".js")
+                k in ("unittest", "pytest", "quickjs") and (k == "quickjs") == n.endswith((".js", ".cjs"))
                 for k, n in zip(kinds, names)
             ),
             "测试类型不符",

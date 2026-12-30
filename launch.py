@@ -206,7 +206,10 @@ def main():
         manager = Manager(root, args.target, args.memory_dir)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError):
         raise SystemExit("预设或本机记录异常，请检查路径、权限、版本与冻结摘要。") from None
-    server = serve(manager)
+    try:
+        server = serve(manager)
+    except ValueError:
+        raise SystemExit("补丁待办记录异常，请核查私有状态目录中的 patch-tasks.json。") from None
     tmp = root / (".open-" + secrets.token_hex(8))
     with tmp.open("x") as f:
         f.write(

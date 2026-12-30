@@ -1,5 +1,7 @@
 """OSAS 8.5: watch85.py"""
 
+import taskplan
+
 
 def cutoff(s):
     """Return the absolute deadline for in-flight work within the project budget."""
@@ -24,7 +26,7 @@ def classify(s, now, heartbeat, alive):
     if isinstance(pending, dict) and pending:
         return "OVERDUE" if now >= cutoff(s) else "BUSY"
 
-    if now >= s["deadline"] or s["calls"] >= s["config"]["maxCalls"]:
+    if now >= s["deadline"] or s["calls"] >= taskplan.max_calls(s):
         return "LIMIT"
     if s.get("waitingForCheck") and now < s["nextCheck"]:
         return "PACED"

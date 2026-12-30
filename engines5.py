@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -121,7 +122,24 @@ def _completed_message_sha(events, expected):
         return None
 
 
-def parse(engine, raw, expected):
+def reported_usage(engine, result):
+    """Only read typed counters from the verified terminal event, never message content."""
+    usage = result.get("tokens" if engine == "opencode" else "usage")
+    data = {}
+    if type(usage) is dict:
+        keys = ("input", "output") if engine == "opencode" else ("input_tokens", "output_tokens")
+        if all(type(usage.get(k)) is int and 0 <= usage[k] <= 10**12 for k in keys):
+            data.update(input_tokens=usage[keys[0]], output_tokens=usage[keys[1]])
+            cached = usage.get("cached_input_tokens")
+            if engine == "codex" and type(cached) is int and 0 <= cached <= data["input_tokens"]:
+                data["cached_input_tokens"] = cached
+    cost = result.get("total_cost_usd") if engine == "claude" else None
+    if type(cost) in (float, int) and 0 <= cost <= 10**9 and math.isfinite(cost):
+        data["cost_usd"] = cost
+    return data
+
+
+def parse(engine, raw, expected, *, guard=None):
     if engine == "codex":
         # Validate the entire original stream before any metadata filtering.
         lines = raw.splitlines()
@@ -173,7 +191,11 @@ def parse(engine, raw, expected):
         text = rows[1]["part"]["text"]
     check(not expected or sid == expected, "SESSION_MISMATCH")
     check(isinstance(text, str) and 0 < len(text.strip()) <= 60000, "INVALID_TEXT")
-    return session_id(engine, sid), text.strip()
+    sid = session_id(engine, sid)
+    if isinstance(guard, RequestGuard):
+        terminal = events[-1] if engine == "codex" else obj if engine == "claude" else rows[-1]["part"]
+        guard.usage = reported_usage(engine, terminal)
+    return sid, text.strip()
 
 
 class RequestGuard:
@@ -184,6 +206,7 @@ class RequestGuard:
         self.cutoff = cutoff
         self.shutdown = shutdown
         self.last_output = None
+        self.usage = {}
 
     def __call__(self):
         return self.shutdown.is_set() or time.time() >= self.cutoff
@@ -446,7 +469,7 @@ def turn(folder, engine, model, sid, prompt, timeout, cancelled, *, tree_mode=Fa
     except OSError as exc:
         raise CliFailure("CLI_IO", "process", errno=exc.errno) from None
     try:
-        return parse(engine, raw, sid)
+        return parse(engine, raw, sid, guard=cancelled)
     except CodexStreamError:
         raise
     except (ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError) as exc:

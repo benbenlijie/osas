@@ -20,7 +20,7 @@ PROJECT = {"project_id": str}
 MESSAGE = dict(PROJECT, request_id=str)
 CONTROL = dict(PROJECT, revision=int)
 TOOLS = {
-    "osas_connection": ({}, "Check the local service and current delegation, remaining uses and expiry. No model call."),
+    "osas_connection": ({}, "Check connection, exceptions awaiting Owner action, delegation and expiry. No model call."),
     "osas_list_projects": ({"offset": 0}, "List up to 25 projects, newest first. Start at offset 0."),
     "osas_get_project": (
         PROJECT,
@@ -45,14 +45,20 @@ TOOLS = {
     ),
     "osas_unsubscribe": (PROJECT, "Stop watching this project on this connection, not the project itself."),
     "osas_prepare_task": (
-        dict(request_id=str, goal=str, criteria=""),
-        "Prepare one unpaid patch proposal. The Owner selects the repository and approves locally. "
+        dict(request_id=str, goal=str, criteria="", call_limit=0, budget="standard"),
+        "Prepare one unpaid patch proposal. budget=short sets 25 calls/30 min, standard 80/60. Optional call_limit may lower the cap. The Owner selects the repository and approves locally. "
         "Use a stable 8-64 character ASCII request_id. Never retry with a new id on uncertainty.",
     ),
-    "osas_get_task": (dict(request_id=str), "Poll a patch task by request_id. PATCH_READY means exported only."),
+    "osas_get_task": (
+        dict(request_id=str, after_revision=0, wait_seconds=0),
+        "Read a patch task. For a running project pass its revision as after_revision and wait_seconds 1-20 "
+        "to await change. Use event_cursor with osas_get_events. PATCH_READY means exported only.",
+    ),
     "osas_request_change": (
-        dict(request_id=str, reason=str),
-        "Request a pause for Owner review of a running patch task. No permission or budget change.",
+        dict(request_id=str, reason=str, field="", add=0, base_revision=0),
+        "Request a pause, or propose one increase: field=calls, minutes or files, positive integer add and "
+        "current task base_revision. Files only before scope selection. Owner confirmation required. "
+        "Use field=withdraw and current base_revision to withdraw a pending caller proposal without resuming.",
     ),
     "osas_submit_task": (
         {"request_id": str, "goal": str, "criteria": "", "grant_id": ""},
@@ -173,7 +179,7 @@ class Request(socketserver.StreamRequestHandler):
             name = record["tool"]
             args = arguments(name, record["args"])
             desk = self.server.desk
-            if name == "osas_get_events":
+            if name in ("osas_get_events", "osas_get_task"):
                 with desk.manager.lock:
                     if record.get("epoch") not in (None, desk.epoch):
                         raise ValueError("订阅已失效，请重新连接")
@@ -197,6 +203,7 @@ class Request(socketserver.StreamRequestHandler):
 PUBLIC_ERRORS = {
     "请核对任务编号或待办状态",
     "当前无法申请变更",
+    "请核对版本、增量和剩余额度，文件数仅可在选定范围前增加",
     "请检查请求编号、目标和验收条件格式",
     "request conflict",
     "本地操作期间不可暂停",

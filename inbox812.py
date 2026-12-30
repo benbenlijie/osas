@@ -4,6 +4,7 @@ import json
 import re
 
 from channel import check
+import taskplan
 from guard81 import REPORTING_RULE
 from supervise4 import unique_fields
 
@@ -14,7 +15,7 @@ def queued(s):
 
 def room(s, now):
     # Reserve the current work item and final review before spending a spare turn.
-    left = s["config"]["maxCalls"] - s["calls"]
+    left = taskplan.max_calls(s) - s["calls"]
     if not s["config"].get("continuous"):
         return left > 1
     phase = s["phase"]
@@ -74,7 +75,7 @@ def prompt(s, tag):
         limits=c["limits"],
         phase=s["phase"],
         question=queued(s)["text"],
-        requestsLeft=c["maxCalls"] - s["calls"] - 1,
+        requestsLeft=taskplan.max_calls(s) - s["calls"] - 1,
         completed=[r["ac"] for r in s.get("run85", {}).get("handoffs", [])],
         recentEvents=[r["kind"] for r in s["events"][-8:]],
     )

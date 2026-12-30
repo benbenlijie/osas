@@ -9,6 +9,7 @@ import time
 
 import binding71
 from channel import check
+import taskplan
 from job6 import read_file
 from supervise4 import digest, unique_fields
 import takeover89
@@ -32,6 +33,7 @@ def _receipts(s, folder):
             data = _json(folder / f"turn-{number:02}.json")
             if not (
                 data["session"] == r["session"]
+                and data.get("usage") == s.get("usageByTurn", {}).get(r["tag"])
                 and data["request"] == {k: r[k] for k in r if k not in ("session", "end", "outputSha")}
                 and digest(data["prompt"]) == r["inputSha"]
                 and digest(data["reply"]) == r["outputSha"]
@@ -202,7 +204,7 @@ def report(s, folder, target, known):
         and not c.get("treeWrite")
         and not s.get("result")
         and time.time() < s["deadline"]
-        and n < c["maxCalls"]
+        and n < taskplan.max_calls(s)
         and verified
     )
     if recoverable:

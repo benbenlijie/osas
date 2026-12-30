@@ -35,7 +35,8 @@ def test_trusted_stdio_only_asks_host(fresh, monkeypatch):
         "-IB", str(Path(__file__).with_name("osas_mcp.py").resolve()), "--state", str(m.root), "--owner-forms"
     ])
     prompts = []
-    replies = iter([None, dict(decision=forms.ENABLE), dict(path=str(repo)), dict(decision=forms.START)])
+    replies = iter([None, dict(decision=forms.ENABLE), dict(path=str(repo)), dict(decision=forms.START),
+                    dict(decision=forms.INCREASE)])
 
     async def respond(ctx, request):
         prompts.append(request)
@@ -71,15 +72,27 @@ def test_trusted_stdio_only_asks_host(fresh, monkeypatch):
             assert not m.projects[m.active]["calls"]
             assert (await client.call_tool(name, dict(kind="task", ref=RID["request_id"]))).isError
             assert len(prompts) == 4
+            change = RID | dict(reason="longer verification", base_revision=result.structuredContent["result"]["revision"],
+                                field="minutes", add=5)
+            assert not (await client.call_tool("osas_request_change", change)).isError
+            queue = (await client.call_tool("osas_connection", {})).structuredContent["result"]["exceptions"]
+            assert queue[0]["decision"] == "amendment"
+            approved = await client.call_tool(name, dict(kind="project", ref=queue[0]["project_id"]))
+            assert "longer verification" in prompts[-1].message
+            assert approved.structuredContent["result"]["limits"]["minutes"] == 65
+            assert approved.structuredContent["result"]["status"] == "RUNNING" and not m.projects[m.active]["calls"]
 
     async def reconnect():
         async with stdio_client(params) as streams, ClientSession(*streams) as client:
             await client.initialize()
-            for _ in range(150):
-                result = (await client.call_tool("osas_get_task", RID)).structuredContent["result"]
+            assert (await client.call_tool("osas_get_task", RID | dict(wait_seconds=21))).isError
+            result = (await client.call_tool("osas_get_task", RID)).structuredContent["result"]
+            for _ in range(20):
                 if result["status"] != "RUNNING":
                     break
-                await asyncio.sleep(0.1)
+                args = RID | dict(after_revision=result["revision"], wait_seconds=2)
+                result = (await client.call_tool("osas_get_task", args)).structuredContent["result"]
+            assert result["event_cursor"] > 0 and not result["remaining_criteria"]
             assert result["status"] == "PATCH_READY"
             assert result["verification"] == dict(test_runs=1, failed_runs=0, owner_feedback=0)
             assert result["project_id"] == m.active and len(m.projects) == 1
@@ -112,7 +125,10 @@ def test_patch_form_bound_to_owner_epoch_and_plan(proposals, case):
     request = dict(kind="task", ref=TASK["request_id"])
     form = handler.issue(request)
     if case in ("reject", "revise"):
-        response = answer(handler, form, forms.REJECT if case == "reject" else forms.REVISE)
+        response = answer(handler, form, forms.REJECT if case == "reject" else forms.REVISE,
+                          reason="未指定" if case == "reject" else "验收条件不完整")
+        if case == "revise":
+            assert response["revision_reason"] == "criteria"
         assert response["status"] == ("REJECTED" if case == "reject" else "REVISION_REQUESTED")
     elif case == "revoke":
         d.owner(dict(action="disable"))
@@ -205,3 +221,82 @@ def test_local_execution_requires_valid_ticket(tmp_path, monkeypatch):
     assert answer(handler, handler.issue(req), forms.EXECUTE)["status"] == "OWNER"
     assert answer(handler, handler.issue(req), forms.ACCEPT)["status"] == "DONE"
     m.close()
+
+
+@pytest.mark.parametrize("mode", ["reuse", "forget", "changed", "missing-model", "once"])
+def test_owner_preferences_only_preflight_future_tasks(proposals, monkeypatch, mode):
+    from test_patchtask import reopen
+
+    d, repo, _ = proposals
+    handler = forms.OwnerForms(d)
+    form = handler.issue(dict(kind="task", ref=TASK["request_id"]))
+    answer(handler, form, forms.START if mode == "once" else forms.REMEMBER)
+    assert drive(d.manager, Driver())["status"] == "PATCH_READY"
+    other = reopen(d)
+    other.owner(dict(action="enable"))
+    handler = forms.OwnerForms(other)
+    if mode == "forget":
+        forget = handler.issue(dict(kind="preferences", ref=""))
+        assert str(repo) in forget["message"]
+        assert answer(handler, forget, forms.FORGET)["status"] == "FORGOTTEN"
+        other = reopen(other)
+        other.owner(dict(action="enable"))
+    if mode == "changed":
+        (repo / "other.py").write_text("changed = True\n")
+    models = ["gpt-new"] if mode == "missing-model" else ["gpt-new", "gpt-demo"]
+    monkeypatch.setattr(catalog812, "discover", lambda _: dict(models=models))
+    task = TASK | dict(request_id="next-010")
+    status = other.execute("osas_prepare_task", task)
+    assert str(repo) not in str(status) and len(other.manager.projects) == 1
+    if mode == "reuse":
+        assert status["status"] == "AWAITING_OWNER"
+        assert other.panel()["patch"]["plan"]["form"]["mainModel"] == "gpt-demo"
+        card = other.panel()["patch"]
+        other.owner(dict(action="rejectPatch", id=card["id"], pin=card["pin"]))
+        assert not other.manager.selected_repo
+    elif mode == "missing-model":
+        assert status["status"] == "PREFLIGHT_BLOCKED"
+    else:
+        assert status["status"] == "SELECT_REPOSITORY"
+    other.manager.close()
+
+
+@pytest.mark.parametrize("disable", [False, True])
+def test_task_wait_rechecks_epoch_and_returns_on_change(proposals, monkeypatch, disable):
+    import osas_mcp
+
+    d, _, approval = proposals
+    d.owner(approval)
+    revision = d.execute("osas_get_task", RID)["revision"]
+    listener = local814.Listener(d)
+    thread = threading.Thread(target=listener.serve_forever, daemon=True)
+    thread.start()
+    calls = []
+    call = local814.call
+
+    def read(*args, **kwargs):
+        result = call(*args, **kwargs)
+        calls.append(kwargs["epoch"])
+        if len(calls) == 1:
+            if disable:
+                d.owner(dict(action="disable"))
+                d.owner(dict(action="enable"))
+            else:
+                d.execute("osas_request_change", RID | dict(reason="check scope"))
+        return result
+
+    monkeypatch.setattr(local814, "call", read)
+    try:
+        watch = osas_mcp.Watches(d.manager.root)
+        epoch = d.epoch
+        response = asyncio.run(watch.wait_task(RID | dict(after_revision=revision, wait_seconds=5)))
+        assert calls == [None, epoch] and "epoch" not in response
+        if disable:
+            assert not response["ok"] and "失效" in response["error"]
+        else:
+            assert response["result"]["status"] == "PAUSED"
+            assert response["result"]["revision"] > revision
+    finally:
+        listener.shutdown()
+        listener.server_close()
+        thread.join()

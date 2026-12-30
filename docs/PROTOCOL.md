@@ -1,4 +1,4 @@
-# Alpha 8.16 · 本机受控操作
+# Alpha 8.17 · 本机受控操作
 
 `launch.py` 使用独立 `osas815` 状态（版本字段 `"8.15"`），拒绝旧项目记录。文本模式继承下节的 Alpha 5 协议。新增能力的具体格式见 [操作与验收指南](OPERATIONS.md)。
 
@@ -11,7 +11,9 @@
 - 开启隔离测试时，`suiteVerification` 记录固定套件对本次复核范围的共同检查结果。它绑定当前稿、配置、路线、派单和测试回执。每项仍需 Supervisor 独立给出引文及判断。套件通过不证明每个业务条件都有独立测试覆盖。未启用隔离测试的任务只显示复核事实，不产生套件通过记录。
 - 新单次补丁方案将 `protocol=candidate-v1` 纳入授权摘要。只有本机消费方案时才设置 `config.candidateMode`。旧项目保留原协议。两角色 CLI 均在各自的空 Git 根只读运行。WORK 提供当前可编辑文本及选定测试，Main 返回绑定本轮 tag 的 `candidate` 数组及 `disclosure`。每个文件至多一组 path、old、new，old 必须逐字唯一。拒绝 tools、worked 及额外字段。Main 请示直接转 Owner。
 - 控制器先校验全组候选、语法和披露，再按当前内容摘要调用受控读取和精确替换，最后运行固定测试。保留原始答复与同 tag 操作日志。全部文件的回读必须与候选相符，后续仍需独立复测、监督复核与导出核验。工具中断可能已有部分写入，保留现场核查。
-- 单次补丁任务仅从本地 Owner 决策入口生成 `config.patchPlan`，绑定规范化任务、仓库预检、启动表单、时间窗与交付类型。审批时间窗只控制启动。启动后使用项目预算及独立的导出时限。复核通过后生成内部 `patchGate`，在共同执行校验后持久登记 `EXECUTE`，只可导出一次。回读及确认通过进入终态 `PATCH_READY`，不登记 Owner 验收。导出在途中断须核查，禁止重发。
+- 单次补丁任务仅从本地 Owner 决策入口生成 `config.patchPlan`，绑定规范化任务、仓库预检、启动表单、时间窗与交付类型。初始审批时间窗只控制启动。启动后使用项目预算及独立的导出时限。复核通过后生成内部 `patchGate`，在共同执行校验后持久登记 `EXECUTE`，只可导出一次。回读及确认通过进入终态 `PATCH_READY`，不登记 Owner 验收。导出在途中断须核查，禁止重发。CLI 用量只从协议通过的终止回执提取，与请求编号一起记入私有状态。在归档的轮次中，回执核查同时比对用量字段。用量缺失不阻塞正常交付，也不推算金额。
+- 单次补丁的增量申请放在项目状态的 `amendment` 中，控制器用接入 epoch 和当前状态摘要绑定 Owner 确认。初始 `ownerPlan`、`contract.json` 和配置预算保留原值。`amendments` 逐项绑定项目、前一版本摘要、旧额度、新额度、时间窗和已用量，加载、保存时重放检查。预算读取使用 `taskplan.max_calls/limits/deadline`，导出前最终复核摘要包含最新增量摘要。批准和接续一次落盘，重启沿用原暂停及核查规则。
+- `intake86.accept` 遇超量选单时只临时提高校验用的数量上限，其他来源、引用、类型和大小校验照常执行。增量待定时不进入 PREPARE。Owner 确认后将原选单交回 PREPARE，重新核查原始回执及基线才创建工作树。已建工作树不接受改动清单。
 - 常规模式的 `READY_FOR_ACCEPTANCE` 表示正等 Owner 验收。需要导出的项目还须先批准操作并回读产物。预算耗尽、停损、等待回执均不代表交付；最终验收或单独授权并完成的本地合并才进入 `DONE`。
 
 ### 动态命令（自动工作区）
@@ -24,8 +26,8 @@
 
 - [外部 MCP 工具契约](MCP.md) 与内部 `tools8.py` 完全分离。`osas_mcp.py` 提供 stdio，不启动后台。普通模式不读取浏览器入口。`local814.Listener` 仅在 Linux 抽象 Unix socket 上处理一条有界 JSON 请求，双端验 `SO_PEERCRED` UID，按状态目录 inode 和绝对路径区分实例。只支持可信的同机、同一用户、同一网络命名空间；不防该账号的恶意程序。`local814.TOOLS` 明确列出所有参数，未列字段、错误类型、未知工具拒绝。结果只返回列举的投影。模型输出是数据，不是新授权。
 - `--owner-forms` 只在可信的交互式 stdio 适配器增加 `osas_request_approval`，不在普通 Unix socket 工具集注册。它通过 OSAS 本人的私有启动入口访问同一实例，固定回环地址，不跟随跳转，凭据不进入模型工具参数或结果。仅受原控制台认证保护的 `POST /api/owner-form`、`POST /api/owner-answer` 可签发、消费一次性确认。确认内容由控制器构造，绑定本次接入、请求、方案或项目状态摘要及票据。服务端最多缓存 16 份，单调时钟限 300 秒且不延长原有效期。客户端通过 MCP elicitation 表单提交本人决定。原有启动、审批、复核、时限与执行前重验继续生效。客户端是信任边界，普通工具不接受代填决定。
-- 控制台 `POST /api/agent` 沿用原本机校验，专用于 Owner 启停、撤销、委托和审核；`/api/view` 的 `agent814` 是面板投影。`Desk` 与网页共用一个 `Manager` 和锁，不扫描其他运行目录。草稿和授权仅在内存。已启动项目把规范化提交记录 `submission814` 随初始状态一起落盘，支持按同一请求编号查重。消息沿用 `Manager.message`、原通道和预算。MCP 不提供 `/api/control` 的任意转发。
-- 8.15 的 `local814.TOOLS` 共 12 项，新增 `osas_get_events`、`osas_subscribe`、`osas_unsubscribe`。事件窗口只投影 `seq/at/kind/level` 及固定建议，不携带事件正文；`error/owner/long/blocked/rework/recovery` 和目标 `DRIFT/UNKNOWN` 生成告警。`Watches` 按单个 stdio 连接维护订阅，最多 8 项，约每秒在控制器锁外查询；资源 URI 为 `osas://projects/<project_id>/events`，支持 `resources/subscribe` 和 `notifications/resources/updated`，同时保留 cursor 拉取。订阅不另发付费模型请求，也不承诺客户端自动唤醒 Agent。连接结束、`disable` 更换 epoch 或服务重启后 watcher 失效；`revoke` 只清委托/管理权，不取消只读订阅。重复订阅同一 epoch 不跳过未读告警；失效/断线不自动恢复，客户端按最后 cursor 补读。
+- 控制台 `POST /api/agent` 沿用原本机校验，专用于 Owner 启停、撤销、委托和审核；`/api/view` 的 `agent814` 是面板投影。`Desk` 与网页共用一个 `Manager` 和锁，不扫描其他运行目录。传统提交草稿和委托授权仅在内存。补丁任务由 `patchtask.Proposals` 原子保存待办和编号历史，恢复时重新冻结校验，先落盘消费决定再创建项目。文件摘要仅检测损坏，不能防止同账号替换整份记录。已启动项目把规范化提交记录 `submission814` 随初始状态一起落盘，支持按同一请求编号查重。消息沿用 `Manager.message`、原通道和预算。MCP 不提供 `/api/control` 的任意转发。
+- 当前 `local814.TOOLS` 共 15 项，含三个补丁任务工具和 `osas_get_events`、`osas_subscribe`、`osas_unsubscribe`。事件窗口只投影 `seq/at/kind/level` 及固定建议，不携带事件正文；`error/owner/long/blocked/rework/recovery` 和目标 `DRIFT/UNKNOWN` 生成告警。`Watches` 按单个 stdio 连接维护订阅，最多 8 项，约每秒在控制器锁外查询；资源 URI 为 `osas://projects/<project_id>/events`，支持 `resources/subscribe` 和 `notifications/resources/updated`，同时保留 cursor 拉取。订阅不另发付费模型请求，也不承诺客户端自动唤醒 Agent。连接结束、`disable` 更换 epoch 或服务重启后 watcher 失效；`revoke` 只清委托/管理权，不取消只读订阅。重复订阅同一 epoch 不跳过未读告警；失效/断线不自动恢复，客户端按最后 cursor 补读。
 - 复用委托是 `POST /api/agent` 的 `action=grant` 顶层可选 `reuse={uses,hours}`，不是 `osas_submit_task` 参数。默认单次；`uses` 2–10、`hours` 1–168 且必须大于单项目时限，冻结角色、模型、权限、预算、仅文本或干净 Git 主仓/HEAD/文件上限。每次启动串行扣次并重新校验范围，忙时不扣次；同 `request_id` 同参数幂等，启动不确定或 `RECONCILE/uncertain` 时废弃委托，不自动退款或重试。待办、快照、接管、合并和重启后的内存授权不可复用。
 
 ### 8.15 单次 Agent 请求

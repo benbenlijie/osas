@@ -4,7 +4,7 @@
 
 OSAS 是一个运行在 Linux 本机的开源项目。它不替代模型，而是管理本机已登录的 Codex、OpenCode 或 Claude Code：把自然语言需求拆成可核验的验收条件，安排 Supervisor 取证、派单和复核，让 Main Agent 在独立工作树中执行，并用预算、时限、审批、隔离测试和证据记录约束整个过程。
 
-**当前版本：** `3.2.0-alpha.8.16` · **许可证：** [MIT](LICENSE)
+**当前版本：** `3.2.0-alpha.8.17` · **许可证：** [MIT](LICENSE)
 
 **文档：** [MCP 接入](docs/MCP.md) · [操作指南](docs/OPERATIONS.md) · [协议与证据边界](docs/PROTOCOL.md) · [路线图](docs/ROADMAP.md) · [Phase 1 Benchmark](docs/BENCHMARK_PHASE1.md) · [下一阶段实现与验收](docs/NEXTSTAGE_IMPLEMENTATION.md)
 
@@ -40,7 +40,7 @@ OSAS 面向希望把复杂开发或文档任务交给多个 AI Agent，同时保
 - **可复用委托**：Owner 可选仅在文本或干净 Git 主仓上冻结角色、模型、权限、预算、仓库/HEAD 和文件上限，按次数串行启动；撤销后剩余授权立即失效，已启动项目继续运行。
 - **本地优先与安全边界**：控制台只监听本机回环地址，外部 Agent 通过同 UID 的本地 Unix socket 访问控制器，不需要把控制台密钥交给模型。
 
-**单次补丁任务 MVP**　开启本机 MCP 后，让调用方通过 `osas_prepare_task` 提交目标。Owner 在本机选择合规 Git 主仓，在任务卡一次授权。双 Codex 调查、编辑、隔离复测并在复核通过后自动导出补丁。用 `osas_get_task` 查询回执。原分支不应用补丁，业务验收留给 Owner。见 [操作示例](docs/MCP.md#patch-task) 和 [范围、验证与后续计划](docs/PATCH_TASK_MVP.md)。
+**单次补丁任务 MVP**　开启本机 MCP 后，让调用方通过 `osas_prepare_task` 提交目标。Owner 在本机选择合规 Git 主仓，在任务卡一次授权。双 Codex 调查、编辑、隔离复测并在复核通过后自动导出补丁。可信客户端可选择记住一个仓库和模型供下次预检，每次启动仍需本人授权。断线或重启后用原编号调用 `osas_get_task` 查询回执或等待变化。超量选单和预算变更由本人在[增量审批卡](docs/MCP.md#amendment)确认，通过后保留工作稿和已用额度。可选短任务档（25 次请求、30 分钟），回执同时提供 CLI 已报告的用量和金额覆盖情况。原分支不应用补丁，业务验收留给 Owner。见 [操作示例](docs/MCP.md#patch-task) 和 [范围、验证与后续计划](docs/PATCH_TASK_MVP.md)。
 
 ## 快速开始
 
@@ -92,7 +92,7 @@ agy mcp add osas "$PY" -IB "$MCP"
 opencode mcp add --global osas -- "$PY" -IB "$MCP"
 ```
 
-OpenCode 可作为 OSAS 的 Supervisor/Main 引擎；Agy 目前仅作为调用 OSAS 的 MCP 客户端。服务重启后需重新在网页开启 MCP。浏览器回归用例还需要 Chromium；缺少浏览器时不影响控制台、MCP 与隔离测试。
+OpenCode 可作为 OSAS 的 Supervisor/Main 引擎；Agy 目前仅作为调用 OSAS 的 MCP 客户端。服务重启后需在网页或可信客户端重新开启 MCP。浏览器回归用例还需要 Chromium；缺少浏览器时不影响控制台、MCP 与隔离测试。
 
 ## 项目结构
 
@@ -107,7 +107,7 @@ OpenCode 可作为 OSAS 的 Supervisor/Main 引擎；Agy 目前仅作为调用 O
 | `commandgate.py` / `commandflow.py` | 动态命令工具协议、权限策略、单次审批、持久防重放与隔离执行；`test_command*.py` 为对应验收 |
 | `OPERATIONS.md` / `PROTOCOL.md` | 操作、权限、预算、故障处理与协议边界说明 |
 
-Alpha 8.16 沿用 `8.15` 状态格式、`osas815` 状态目录和 MCP 协议。升级时保留已有项目与审批。旧路线继续按原校验执行，新项目或重新取证后启用目标契约。
+Alpha 8.17 汇入[补丁任务 P1–P3](docs/PATCH_TASK_MVP.md)，包括断线恢复、增量授权、短任务档与精简提示。状态格式和 MCP 兼容版本沿用 `8.15`，默认状态目录仍为 `osas815`。存量任务继续使用原提示版本。
 
 ## 开发与测试
 
@@ -130,7 +130,7 @@ python3 -B -m pytest -q -p no:cacheprovider \
 
 ## 当前状态与适用边界
 
-- 当前为 **Alpha 8.16 开发版**，面向 Linux/macOS 本地单用户环境，不是云服务、生产部署或多人共享服务。自动工作树的隔离测试在 Linux 使用 bubblewrap、在 macOS 使用 sandbox-exec；动态命令沙箱仅 Linux 可用。
+- 当前为 **Alpha 8.17 开发版**，面向 Linux/macOS 本地单用户开发。自动工作树的隔离测试在 Linux 使用 bubblewrap，在 macOS 使用 sandbox-exec。动态命令沙箱仅 Linux 可用。
 - 真实模型调用可能计费；请求预算和时限是控制器上限，不是供应商金额上限。建议在模型供应商侧另行设置消费限制。
 - 第三方 CLI 仍使用本机认证、配置、插件、MCP 和代理；OSAS 会限制工具与请求，但不能把第三方 CLI 变成完全隔离的安全沙箱。使用前请检查本机配置，不要提交密钥或不可分享的数据。
 - 当前已覆盖核心无付费回归、隔离冷启动、MCP 与真实 Codex 待办写入路径；真人点击、长时间在线订阅展示、客户端自动唤醒和真实付费业务项目质量不应由单元测试推定。
@@ -248,7 +248,7 @@ codex mcp add osas -- "$(command -v python3)" -IB "$PWD/osas_mcp.py"
 - **第二天看什么**：在「长期自主推进」核对当前稿的通过项、实际变更、独立复测、目标三问、自动续接和停损原因。请求时间含工具处理，不能当作工作产量。服务退出需要自行重新启动；只有已验证、未消费且仍有后续任务的交接点可以自动续接。**请保持主机唤醒**，不要同时启动同一个项目。
 - **由你把关**：工作树会保留。补丁导出和本地合并仍需分别批准。操作票 10 分钟到期，预算尚有余量且未过总时限时，可手动要求重新核对目标再决定。过总时限不会自动续票或写原仓。
 
-**常规主仓模式边界**：本机独占、小型、可信、已提交的 Git 仓库。可编辑 `.py` 和 `.js`，支持 `src/`、嵌套测试和部分含短横线的 JS 目录。允许新建时可在合规已有目录添加最多 4 个实现模块，计入总上限；可补充已有测试，不新建测试入口。另授权文档、移动/重命名和删除时，仅执行已冻结清单：文档限 `.md/.txt`，移动保持扩展名，删除和移动源须先查阅并引用，目标目录可按 `allowMove` 新建，测试入口不可移动或删除。每种实现语言都要有匹配测试。运行标准库 unittest、受限 pytest 和同步 QuickJS，**不执行 Node.js、npm、TypeScript 或浏览器应用**。自动模式不接旧档案；仍需手工固定范围或使用项目记忆时可走下方兼容流程。参见 [准入、预算与合并说明](docs/OPERATIONS.md#intake86)。
+**常规主仓模式边界**：本机独占、小型、可信、已提交的 Git 仓库。可编辑 `.py`、`.js` 和已有的 `.cjs`，支持 `src/`、嵌套测试和部分含短横线的 JS 目录。允许新建时可在合规已有目录添加最多 4 个实现模块，计入总上限；可补充已有测试，不新建测试入口。另授权文档、移动/重命名和删除时，仅执行已冻结清单：文档限 `.md/.txt`，移动保持扩展名，删除和移动源须先查阅并引用，目标目录可按 `allowMove` 新建，测试入口不可移动或删除。每种实现语言都要有匹配测试。运行标准库 unittest、受限 pytest 和同步 QuickJS，**不执行 Node.js、npm、TypeScript 或浏览器应用**。自动模式不接旧档案；仍需手工固定范围或使用项目记忆时可走下方兼容流程。参见 [准入、预算与合并说明](docs/OPERATIONS.md#intake86)。
 
 ### 首次配置（已有兼容环境可跳过）
 

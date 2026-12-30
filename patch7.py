@@ -7,7 +7,9 @@ import unicodedata
 from channel import check
 from job6 import sha
 
-FILE_PATTERN = r"[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*\.(py|md|txt|json|js|ts|css|html)"
+FILE_STEM = r"[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*\."
+FILE_PATTERN = FILE_STEM + r"(py|md|txt|json|js|ts|css|html)"
+WORKTREE_PATTERN = FILE_PATTERN + "|" + FILE_STEM + "cjs"
 
 
 def text_bytes(text, *, worktree=False):
@@ -40,7 +42,7 @@ def validate_manifest(files, *, worktree=False):
     seen = set()
     for path, digest in files.items():
         check(type(path) is str and 1 <= len(path) <= 240, "文件路径类型或长度无效")
-        check(re.fullmatch(FILE_PATTERN, path) is not None, "文件路径无效")
+        check(re.fullmatch(WORKTREE_PATTERN if worktree else FILE_PATTERN, path) is not None, "文件路径无效")
         check(
             (worktree and digest is None) or (type(digest) is str and re.fullmatch(r"[0-9a-f]{64}", digest)),
             "SHA-256 格式无效",

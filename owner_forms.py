@@ -1,17 +1,25 @@
 """One-use Owner decisions for a trusted interactive MCP host, behind the console's auth."""
+
 import json
 import secrets
 import time
 
 from channel import check
+import taskplan
+from patchtask import REVISION_REASONS
 from supervise4 import digest
 
 
 WAIT = "暂不处理"
 ENABLE = "允许本机同账号客户端接入 MCP"
 START = "按方案开始（可能计费）"
+REMEMBER = "按方案开始并记住仓库和模型（可能计费，下次仅预检）"
+FORGET = "撤销仓库和模型偏好"
 REVISE = "退回修改"
 REJECT = "拒绝方案"
+INCREASE = "批准本项增量并继续（可能计费）"
+DECLINE = "拒绝本项，保持停止派发"
+RESUME = "按原方案继续（可能计费）"
 FEEDBACK = "提交反馈并继续（可能计费）"
 ACCEPT = "验收交付"
 DISPATCH = "批准本次派单（可能计费）"
@@ -31,6 +39,9 @@ def _form(kind, title, details, actions, binding, *, field=None, expires=None):
     if actions:
         properties["decision"] = dict(type="string", title="本次决定", enum=[WAIT, *actions])
         required.append("decision")
+    if kind == "patch":
+        properties["reason"] = dict(type="string", title="仅退回修改时选填，将告知调用方",
+                                    enum=list(REVISION_REASONS))
     if field:
         properties[field] = dict(type="string", title="普通 Git 主仓绝对路径" if field == "path" else "反馈（会发送给模型）",
                                  maxLength=4096 if field == "path" else 1200)
@@ -54,13 +65,19 @@ class OwnerForms:
             check(not ref and not d.enabled, STALE)
             return _form(kind, "开启本次 OSAS 服务的 MCP 接入？", {
                 "范围": "所有本机同账号客户端均可查询项目、角色链接、事件和 MCP 答复，提交待办和申请暂停。",
-                "限制": "不授权付费或审批。关闭接入或服务重启后失效。"
+                "限制": "不授权付费或审批。重启后重新开启会复查待办仓库，可能查询模型目录。关闭接入或服务重启后接入失效。"
             }, [ENABLE], d.epoch)
         check(d.enabled, "请先在客户端确认开启 MCP")
+        if kind == "preferences":
+            pref = d.patches.preference
+            check(not ref and pref, "当前没有登记仓库")
+            return _form(kind, "仅影响后续任务的自动预检，不改变当前方案或运行任务。", pref,
+                         [FORGET], d.epoch)
         if kind == "task":
             p = d.patches.pending
             check(p and p["task"]["request_id"] == ref, STALE)
             card = d.patches.panel()
+            check(card, STALE)
             plan = card.get("plan")
             if not plan:
                 return _form("select", "选择仓库进行只读预检。仅查询模型目录，不启动任务。",
@@ -77,16 +94,42 @@ class OwnerForms:
                 "有效至": time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(plan["expires"])),
                 "摘要": card["pin"], "可调查": card["files"], "可编辑候选": card["editable"],
                 "固定测试候选（调查后选 1–8 个）": card["tests"]
-            }, [START, REVISE, REJECT], [d.epoch, card["pin"]], expires=plan["expires"])
+            }, [START, REMEMBER, REVISE, REJECT], [d.epoch, card["pin"]], expires=plan["expires"])
         check(kind == "project" and ref and ref == m.active, STALE)
         s = m.projects[ref]
         t = s["ticket"]
+        if s.get("amendment"):
+            card = d.patches.change_card()
+            check(card, UNSUPPORTED)
+            req = card["request"]
+            actions = [DECLINE] if card["expired"] else [INCREASE, DECLINE]
+            label = {"minutes": "总分钟数", "calls": "请求上限", "files": "已有文件编辑上限"}[req["field"]]
+            return _form("amendment", "仅本次增量。其他权限和已用额度不变。未处理时停止派发，时钟继续。", {
+                "项目": ref, "仓库": card["path"], "目标": card["goal"], "申请理由（仅供参考）": req["reason"],
+                "选单": ({k: req["scope"]["plan"][k] for k in ("edits", "tests")} if req.get("scope")
+                         else "按原仓候选清单调查" if req["field"] == "files" else "文件权限不变"),
+                "方案版本": [req["version"], req["version"] + 1],
+                label: [req["before"][req["field"]], card["after"][req["field"]]],
+                "请求已用": card["used"], "批准后上限": card["after"],
+                "批准后截止": time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(card["deadline"])),
+                "范围": "仅原仓候选文件及固定测试，仅导出补丁。禁止合并、联网命令及发布。",
+                "申请有效至": time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(req["expires"])),
+                "状态": "已过期，仅能拒绝" if card["expired"] else "等待决定", "摘要": card["pin"],
+            }, actions, [d.epoch, card["pin"]], expires=None if card["expired"] else req["expires"])
+        if (s["config"].get("patchPlan") and s["status"] == "PAUSED" and not t and not s["pending"]
+                and not s.get("uncertain") and not s.get("patchGate") and s["calls"] < taskplan.max_calls(s)):
+            check(digest(s) == m.known[ref] and digest(s["config"]) == s["seal"], STALE)
+            return _form("resume", "仅恢复当前补丁任务，不增加权限。", {
+                "项目": ref, "目标": s["config"]["goal"], "仓库": s["ownerPlan"]["path"],
+                "上限": taskplan.limits(s), "请求已用": s["calls"], "变更说明": s.get("changeRequest"),
+                "截止": time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(s["deadline"])),
+            }, [RESUME], [d.epoch, m.known[ref]], expires=s["deadline"])
         check(s["status"] == "OWNER" and t and not s["pending"] and not s.get("uncertain"), UNSUPPORTED)
         check(digest(s) == m.known[ref] and digest(s["config"]) == s["seal"], STALE)
         c = s["config"]
         target = c.get("target") or {}
         info = {"项目": c["name"], "编号": ref, "目标": c["goal"], "验收条件": c["acs"],
-                "限制": c["limits"], "请求已用及上限": [s["calls"], c["maxCalls"]],
+                "限制": c["limits"], "请求已用及上限": [s["calls"], taskplan.max_calls(s)],
                 "截止": time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(s["deadline"])),
                 "当前票": t["kind"], "内容": t["question"]}
         actions = []
@@ -151,12 +194,26 @@ class OwnerForms:
             if choice == WAIT:
                 return dict(status="UNCHANGED")
             check(choice == FEEDBACK or not content.get("answer"), STALE)
+            if choice in (INCREASE, DECLINE):
+                d.owner(dict(action="approveChange" if choice == INCREASE else "rejectChange",
+                             id=ref, pin=form["binding"][1]))
+                return d.execute("osas_get_task", dict(request_id=m.projects[ref]["submission814"]["request_id"]))
+            if choice == RESUME:
+                m.control(ref, "resume")
+                return dict(project_id=ref, status=m.projects[ref]["status"])
             if choice == ENABLE:
                 d.owner(dict(action="enable"))
                 return dict(status="ENABLED")
+            if choice == FORGET:
+                d.owner(dict(action="forgetPatch"))
+                return dict(status="FORGOTTEN")
             if form["kind"] == "patch":
-                action = {START: "startPatch", REVISE: "revisePatch", REJECT: "rejectPatch"}[choice]
-                d.owner(dict(action=action, id=ref, pin=form["binding"][1]))
+                action = {START: "startPatch", REMEMBER: "rememberPatch",
+                          REVISE: "revisePatch", REJECT: "rejectPatch"}[choice]
+                reason = content.get("reason") or "未指定"
+                check(reason in REVISION_REASONS and (choice == REVISE or reason == "未指定"), STALE)
+                d.owner(dict(action=action, id=ref, pin=form["binding"][1],
+                             revision_reason=REVISION_REASONS[reason]))
                 return d.execute("osas_get_task", dict(request_id=ref))
             t = m.projects[ref]["ticket"]
             if choice not in (EXECUTE, EXPORT):

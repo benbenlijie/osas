@@ -10,14 +10,14 @@ import scope86
 
 MODULE = r"(?:[A-Za-z_][A-Za-z0-9_]*/){0,9}[A-Za-z_][A-Za-z0-9_]*\.py"
 TEST = r"(?:[A-Za-z_][A-Za-z0-9_]*/){0,9}(?:test_[A-Za-z0-9_]+|[A-Za-z_][A-Za-z0-9_]*_test)\.py"
-JS = r"(?:[A-Za-z_][A-Za-z0-9_-]*/){0,9}[A-Za-z_][A-Za-z0-9_.-]*\.js"
-JSTEST = r"(?:[A-Za-z_][A-Za-z0-9_-]*/){0,9}[A-Za-z_][A-Za-z0-9_.-]*\.(test|spec)\.js"
+JS = r"(?:[A-Za-z_][A-Za-z0-9_-]*/){0,9}[A-Za-z_][A-Za-z0-9_.-]*\.c?js"
+JSTEST = r"(?:[A-Za-z_][A-Za-z0-9_-]*/){0,9}[A-Za-z_][A-Za-z0-9_.-]*\.(test|spec)\.c?js"
 DOC = restructure87.DOC
 
 
 def is_test(p):
     name = Path(p).name
-    return name.startswith("test_") or name.endswith(("_test.py", ".test.js", ".spec.js"))
+    return name.startswith("test_") or name.endswith(("_test.py", ".test.js", ".spec.js", ".test.cjs", ".spec.cjs"))
 
 
 def candidates(files, report):
@@ -32,7 +32,7 @@ def candidates(files, report):
         raise ValueError("测试文件解析异常") from exc
     selected = {p: k for p, k in classified.items() if k != "node" and re.fullmatch(TEST, p)}
     for p, v in valid.items():
-        if re.fullmatch(JSTEST, p) and p not in classified and re.search(r"\btest\s*\(", v):
+        if re.fullmatch(JSTEST, p) and p not in classified and re.search(r"\b(?:test|it)\s*\(", v):
             selected[p] = "quickjs"
     editable = [
         p
@@ -79,9 +79,9 @@ def validate(plan, repo, seen):
     scope86.validate(base, allowed, repo["tests"], seen, repo["limit"], additions=create)
     kinds = {repo["profiles"][p] for p in tests}
     for p in edits + create + moved:
-        if p.endswith((".py", ".js")) and not is_test(p):
+        if p.endswith((".py", ".js", ".cjs")) and not is_test(p):
             check(
-                ("quickjs" in kinds) if p.endswith(".js") else bool(kinds & {"pytest", "unittest"}),
+                ("quickjs" in kinds) if p.endswith((".js", ".cjs")) else bool(kinds & {"pytest", "unittest"}),
                 "每种实现语言都必须有对应测试",
             )
     return create, [repo["profiles"][n] for n in tests]

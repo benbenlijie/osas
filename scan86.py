@@ -39,7 +39,7 @@ def _candidate(tree):
 def analyze(files):
     stacks, frameworks, tests, invalid = set(), set(), set(), set()
     for path, text in files.items():
-        if path.endswith(('.js', '.jsx')):
+        if path.endswith(('.js', '.jsx', '.cjs')):
             stacks.add('JavaScript')
         elif path.endswith(('.ts', '.tsx')):
             stacks.add('TypeScript')

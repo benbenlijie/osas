@@ -108,30 +108,46 @@ _HARNESS = r"""(function(sources, path){
     if(!Object.prototype.hasOwnProperty.call(sources,id))throw Error('missing module');
     const module=cache[id]={exports:{}};
     const require=name=>{
+      if(name==='node:assert/strict'||name==='assert/strict')return assert;
       if(!/^\.\.?\//.test(name))throw Error('relative modules only');
       const parts=id.split('/').slice(0,-1);
       for(const p of name.split('/')){
         if(p==='..'){if(!parts.length)throw Error('invalid path');parts.pop()}
         else if(p!=='.')parts.push(p);
       }
-      const key=parts.join('/');return load(key.endsWith('.js')?key:key+'.js');
+      const key=parts.join('/');return load(/\.c?js$/.test(key)?key:key+'.js');
     };
-    const test=(name,fn)=>{
-      if(id!==path||typeof name!=='string'||!name.trim()||typeof fn!=='function')throw Error('invalid test');
-      count++;
-      try{const value=fn();if(value&&typeof value.then==='function')failed=true}catch(e){failed=true}
+    const run=(name,fn,suite)=>{
+      if(id!==path||typeof name!=='string'||!name.trim()||typeof fn!=='function'||fn.length||
+         Object.prototype.toString.call(fn)!=='[object Function]'){
+        failed=true;throw Error('invalid synchronous test');
+      }
+      const before=count;
+      if(!suite)count++;
+      try{
+        const value=fn();
+        if((value&&typeof value.then==='function')||(suite&&count===before))failed=true;
+      }catch(e){failed=true}
     };
-    const assert=x=>{if(!x)throw Error('assertion failed')};
-    assert.strictEqual=(a,b)=>assert(Object.is(a,b));
-    Function('require','module','exports','test','assert',sources[id])(require,module,module.exports,test,assert);
+    const test=(name,fn)=>run(name,fn,false);
+    const describe=(name,fn)=>run(name,fn,true);
+    // An inner CommonJS function permits local declarations of injected test helpers.
+    Function('test','it','describe','assert',
+      'return function(require,module,exports){\n'+sources[id]+'\n}')(test,test,describe,assert)(
+        require,module,module.exports);
     return module.exports;
   }
+  const assert=x=>{if(!x)throw Error('assertion failed')};
+  assert.ok=assert;
+  assert.equal=assert.strictEqual=(a,b)=>assert(Object.is(a,b));
+  assert.notStrictEqual=(a,b)=>assert(!Object.is(a,b));
+  Object.freeze(assert);
   load(path);return failed?'FAIL':count?'PASS':'EMPTY';
 })"""
 _JS = """
 from pathlib import Path
 import _quickjs
-src={str(p):p.read_text() for p in Path('.').rglob('*.js')}
+src={str(p):p.read_text() for p in Path('.').rglob('*') if p.suffix in ('.js','.cjs')}
 for name in paths:
     try:
         ctx=_quickjs.Context();ctx.set_memory_limit(48*1024*1024);ctx.set_time_limit(3)
